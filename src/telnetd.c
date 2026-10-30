@@ -173,6 +173,7 @@ static bool option_value_valid(const config_menu_t *menu, unsigned char id, int 
 static void pico_execute_command(int fd, uint8_t *command, size_t *length)
 {
     command[*length] = '\0';
+    tn_puts(fd, "\r\n");      /* end the echoed line, as a terminal does on Enter */
 
     char verb[16] = { 0 };
     int drive = -1;
