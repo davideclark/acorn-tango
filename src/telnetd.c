@@ -182,11 +182,22 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
     if (n < 1) {
         /* blank line: just redraw the prompt */
     } else if (!strcasecmp(verb, "mount")) {
-        if (n < 3) {
+        /* the filename is the rest of the line: most game names contain
+         * spaces, which the %159s above stops at */
+        int off = 0;
+        sscanf((char *)command, "%*s %*d %n", &off);
+        size_t len = off ? strlen((char *)command + off) : 0;
+        while (len && command[off + len - 1] == ' ')
+            len--;
+        if (n < 3 || len == 0) {
             tn_puts(fd, "usage: mount <drive> <filename>\r\n");
         } else if (drive < 0 || drive >= MAX_DRIVES) {
             tn_puts(fd, "ERROR: no such drive (try 'help')\r\n");
+        } else if (len >= sizeof(name)) {
+            tn_puts(fd, "ERROR: filename too long\r\n");
         } else {
+            memcpy(name, command + off, len);
+            name[len] = '\0';
             char path[sizeof(CARD_MOUNTPOINT) + sizeof(name)];
             snprintf(path, sizeof(path), CARD_MOUNTPOINT "/%s", name);
             sdc_set_default(drive, path);
