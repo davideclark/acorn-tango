@@ -1379,7 +1379,11 @@ static void mcu_hw_wifi_init(void) {
   cyw43_arch_enable_sta_mode();
   debugf("STA mode enabled");
 
-  cyw43_wifi_pm(&cyw43_state, CYW43_PERFORMANCE_PM);
+  // No power saving. CYW43_PERFORMANCE_PM is still PM2 with a listen interval
+  // of 10 beacons (~1s): the AP buffers frames for the sleeping station and
+  // drops what it can't hold. Seen as 75% ping loss and up to 1.7s RTT at 8ft
+  // line of sight, making telnet take seconds per keystroke.
+  cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM);
 
   // After a reset the access point may still hold the old association. Some (seen on a
   // Qualcomm based one) then drop the first authentication while they clear it. Phones send
