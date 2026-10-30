@@ -96,6 +96,15 @@ add_executable(${PROJECT}
 
 family_add_pico_pio_usb(${PROJECT})
 
+# git revision + build time for the telnet 'version' command, refreshed every build
+find_package(Git QUIET)
+add_custom_target(fw_version
+    COMMAND ${CMAKE_COMMAND} -DGIT=${GIT_EXECUTABLE} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/fw_version.h
+            -P ${CMAKE_CURRENT_LIST_DIR}/fw_version.cmake
+    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/fw_version.h
+    WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR})
+add_dependencies(${PROJECT} fw_version)
+
 target_compile_definitions(${PROJECT} PRIVATE
         PICO_FLASH_ASSUME_CORE1_SAFE=1
         PIO_USB_DP_PIN_DEFAULT=2
@@ -154,6 +163,7 @@ endif()
 
 target_include_directories(${PROJECT} PRIVATE
       ${CMAKE_CURRENT_LIST_DIR}
+      ${CMAKE_CURRENT_BINARY_DIR}
       ${CMAKE_CURRENT_LIST_DIR}/../fatfs/source
       ${CMAKE_CURRENT_LIST_DIR}/../u8g2/csrc
       ${CMAKE_CURRENT_LIST_DIR}/../tusb_xinput

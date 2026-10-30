@@ -21,12 +21,22 @@
 #include "pico/stdio/driver.h"
 #include "sdc.h"
 #include "sysctrl.h"
+#include "mcu_hw.h"
+#include "fw_version.h"
 #endif
 
 #define TELNET_PORT     23
 #define TEE_BUF_LEN     1024
 #define SHELL_COMMAND_LEN 256
+#if defined(PICO_RP2040) || defined(PICO_RP2350)
+/* mount/save run FatFS in this task. save holds a FIL (with its 512 byte
+ * sector buffer) while ini_selection_read() opens a second one plus a line
+ * buffer; 768 words overflowed and crashed the Pico right after a save.
+ * The OSD runs the same actions from menu_task with 4096 words. */
+#define TELNETD_STACK_WORDS 2048
+#else
 #define TELNETD_STACK_WORDS 768
+#endif
 
 #if !defined(PICO_RP2040) && !defined(PICO_RP2350)
 extern void shell_exe_cmd(unsigned char *cmd, int len);
@@ -181,8 +191,27 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
         } else {
             tn_puts(fd, "ERROR: this core has no save action\r\n");
         }
+    } else if (!strcasecmp(verb, "version")) {
+        char line[96];
+        snprintf(line, sizeof(line), "firmware: %s (built %s)\r\n",
+                 FW_GIT_VERSION, FW_BUILD_TIME);
+        tn_puts(fd, line);
+        if (cfg && cfg->name) {
+            snprintf(line, sizeof(line), "core: %s (config version %d)\r\n",
+                     cfg->name, cfg->version);
+            tn_puts(fd, line);
+        }
+    } else if (!strcasecmp(verb, "reboot")) {
+        /* same as holding S1 for 2s: mcu_hw_reset() also leaves the access
+         * point first, so the reconnect after the restart isn't refused */
+        tn_puts(fd, "OK, rebooting\r\n");
+        vTaskDelay(pdMS_TO_TICKS(100));   /* let the reply go out */
+        lwip_close(fd);
+        mcu_hw_reset();
     } else if (!strcasecmp(verb, "help") || !strcmp(verb, "?")) {
-        tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset, save\r\n");
+        tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset, save,\r\n"
+                    "          version, reboot\r\n");
+        tn_puts(fd, "  reset = reset the Amiga, reboot = restart the companion\r\n");
         tn_puts(fd, "drives (NanoMig): 0-3 = DF0:-DF3:  4 = DH0:  5 = DH1:\r\n");
     } else {
         tn_puts(fd, "ERROR: unknown command (try 'help')\r\n");
