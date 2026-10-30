@@ -22,6 +22,7 @@
 #include "sdc.h"
 #include "sysctrl.h"
 #include "mcu_hw.h"
+#include "menu.h"
 #include "fw_version.h"
 #endif
 
@@ -140,6 +141,35 @@ static void telnetd_execute_command(uint8_t *command, size_t *length)
  * mount/eject reuse sdc_set_default()+sdc_image_open(), the same pair the
  * ini-file loader uses for "driveN="/"imageN=" entries at boot; reset reuses
  * sys_run_action_by_name(), the same path the OSD's own menu actions use. */
+/* true if the core's menu offers value for option id (list entry, toggle
+ * state or range), so 'set' can't leave the OSD on a value it can't draw */
+static bool option_value_valid(const config_menu_t *menu, unsigned char id, int value)
+{
+    for (const config_menu_entry_t *e = menu ? menu->entries : NULL; e; e = e->next) {
+        switch (e->type) {
+        case CONFIG_MENU_ENTRY_MENU:
+            if (option_value_valid(e->menu, id, value))
+                return true;
+            break;
+        case CONFIG_MENU_ENTRY_LIST:
+            if (e->list->id == id)
+                for (const config_listentry_t *le = e->list->listentries; le; le = le->next)
+                    if (le->value == value)
+                        return true;
+            break;
+        case CONFIG_MENU_ENTRY_TOGGLE:
+            if (e->toggle->id == id && (value == 0 || value == 1))
+                return true;
+            break;
+        case CONFIG_MENU_ENTRY_RANGE:
+            if (e->range->id == id && value >= e->range->min && value <= e->range->max)
+                return true;
+            break;
+        }
+    }
+    return false;
+}
+
 static void pico_execute_command(int fd, uint8_t *command, size_t *length)
 {
     command[*length] = '\0';
@@ -191,6 +221,31 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
         } else {
             tn_puts(fd, "ERROR: this core has no save action\r\n");
         }
+    } else if (!strcasecmp(verb, "set")) {
+        /* core options by their menu id, e.g. 'set C 3' (NanoMig: AGA) or
+         * 'set D 1' (2 drives). menu_set_value() is what the ini loader
+         * uses, so the OSD and 'save' see the change. Runs no action, so
+         * send 'reset' afterwards where the OSD would reset. */
+        char id = 0;
+        int value = 0;
+        int m = sscanf((char *)command, "%*s %c %d", &id, &value);
+        if (m <= 0) {
+            char line[8];
+            for (menu_variable_t *v = menu_get_variables(); v; v = v->next) {
+                if (v->id == 'R')
+                    continue;
+                snprintf(line, sizeof(line), "%c=%d ", v->id, v->value);
+                tn_puts(fd, line);
+            }
+            tn_puts(fd, "\r\n");
+        } else if (m == 1) {
+            tn_puts(fd, "usage: set [<option> <value>]\r\n");
+        } else if (!cfg || !option_value_valid(cfg->menu, (unsigned char)id, value)) {
+            tn_puts(fd, "ERROR: no such option or value\r\n");
+        } else {
+            menu_set_value((unsigned char)id, (int8_t)value);
+            tn_puts(fd, "OK\r\n");
+        }
     } else if (!strcasecmp(verb, "version")) {
         char line[96];
         snprintf(line, sizeof(line), "firmware: %s (built %s)\r\n",
@@ -210,7 +265,7 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
         mcu_hw_reset();
     } else if (!strcasecmp(verb, "help") || !strcmp(verb, "?")) {
         tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset, save,\r\n"
-                    "          version, reboot\r\n");
+                    "          set [<option> <value>], version, reboot\r\n");
         tn_puts(fd, "  reset = reset the Amiga, reboot = restart the companion\r\n");
         tn_puts(fd, "drives (NanoMig): 0-3 = DF0:-DF3:  4 = DH0:  5 = DH1:\r\n");
     } else {
