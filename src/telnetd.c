@@ -19,6 +19,8 @@
 #if defined(PICO_RP2040) || defined(PICO_RP2350)
 #include "pico/stdio.h"
 #include "pico/stdio/driver.h"
+#include "sdc.h"
+#include "sysctrl.h"
 #endif
 
 #define TELNET_PORT     23
@@ -120,23 +122,78 @@ static void telnetd_execute_command(uint8_t *command, size_t *length)
     shell_set_echo(true);
     *length = 0;
 }
+#else
+/* Minimal remote-control command set for the Pico/Pico-W builds, which have
+ * no onboard shell. Drives follow the same index the core's own XML config
+ * uses for its Fileselector entries (for NanoMig: 0-3 = DF0:-DF3:, 4 = DH0:,
+ * 5 = DH1:) so these line up with what the OSD already shows.
+ * mount/eject reuse sdc_set_default()+sdc_image_open(), the same pair the
+ * ini-file loader uses for "driveN="/"imageN=" entries at boot; reset reuses
+ * sys_run_action_by_name(), the same path the OSD's own menu actions use. */
+static void pico_execute_command(int fd, uint8_t *command, size_t *length)
+{
+    command[*length] = '\0';
+
+    char verb[16] = { 0 };
+    int drive = -1;
+    char name[160] = { 0 };
+    int n = sscanf((char *)command, "%15s %d %159s", verb, &drive, name);
+
+    if (n < 1) {
+        /* blank line: just redraw the prompt */
+    } else if (!strcasecmp(verb, "mount")) {
+        if (n < 3 || drive < 0) {
+            tn_puts(fd, "usage: mount <drive> <filename>\r\n");
+        } else {
+            char path[sizeof(CARD_MOUNTPOINT) + sizeof(name)];
+            snprintf(path, sizeof(path), CARD_MOUNTPOINT "/%s", name);
+            sdc_set_default(drive, path);
+            if (sdc_image_open(drive, sdc_get_image_name(drive)) == 0)
+                tn_puts(fd, "OK\r\n");
+            else
+                tn_puts(fd, "ERROR: mount failed\r\n");
+        }
+    } else if (!strcasecmp(verb, "eject")) {
+        if (n < 2 || drive < 0) {
+            tn_puts(fd, "usage: eject <drive>\r\n");
+        } else {
+            sdc_image_open(drive, NULL);
+            tn_puts(fd, "OK\r\n");
+        }
+    } else if (!strcasecmp(verb, "reset")) {
+        sys_run_action_by_name("reset");
+        tn_puts(fd, "OK\r\n");
+    } else if (!strcasecmp(verb, "help") || !strcmp(verb, "?")) {
+        tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset\r\n");
+        tn_puts(fd, "drives (NanoMig): 0-3 = DF0:-DF3:  4 = DH0:  5 = DH1:\r\n");
+    } else {
+        tn_puts(fd, "ERROR: unknown command (try 'help')\r\n");
+    }
+
+    tn_puts(fd, "> ");
+    *length = 0;
+}
 #endif
 
 /* ---- session ------------------------------------------------------------- */
 static void session(int fd)
 {
-#if !defined(PICO_RP2040) && !defined(PICO_RP2350)
     uint8_t command[SHELL_COMMAND_LEN];
     size_t command_length = 0;
-#endif
     bool telnet_command = false;
     bool telnet_option = false;
+#if defined(PICO_RP2040) || defined(PICO_RP2350)
+    bool last_was_cr = false;
+#endif
 
     s_peer_dead = false;
     /* char-at-a-time: WILL ECHO, WILL SGA, DO SGA */
     static const uint8_t nego[] = { 255, 251, 1, 255, 251, 3, 255, 253, 3 };
     tn_send(fd, nego, sizeof(nego));
     tn_puts(fd, "\r\nMiSTle FPGA Companion monitor\r\n");
+#if defined(PICO_RP2040) || defined(PICO_RP2350)
+    tn_puts(fd, "type 'help' for commands\r\n> ");
+#endif
 
     xSemaphoreTake(s_tee_lock, portMAX_DELAY);
     s_tee_rd = s_tee_wr;               /* drop the backlog, mirror from here on */
@@ -173,9 +230,23 @@ static void session(int fd)
                 telnet_option = ch >= 251 && ch <= 254;
             } else if (ch == 255) {
                 telnet_command = true;
-#if !defined(PICO_RP2040) && !defined(PICO_RP2350)
             } else if (ch == '\r' || ch == '\n') {
+#if !defined(PICO_RP2040) && !defined(PICO_RP2350)
                 telnetd_execute_command(command, &command_length);
+#else
+                /* Telnet sends CRLF for Enter: '\r' executes the line, and the
+                 * paired '\n' right behind it must be swallowed, not treated
+                 * as a second (empty) line - otherwise every Enter runs the
+                 * command twice and reprints the prompt an extra time. A
+                 * lone '\n' with no preceding '\r' (raw LF-only client) still
+                 * executes normally. */
+                if (ch == '\n' && last_was_cr) {
+                    last_was_cr = false;
+                } else {
+                    last_was_cr = (ch == '\r');
+                    pico_execute_command(fd, command, &command_length);
+                }
+#endif
             } else if (ch == '\b' || ch == 127) {
                 if (command_length > 0) {
                     command_length--;
@@ -185,7 +256,6 @@ static void session(int fd)
                 command[command_length++] = ch;
                 /* we announced WILL ECHO, so the client shows nothing itself */
                 tn_send(fd, &ch, 1);
-#endif
             }
         }
 #else
@@ -272,6 +342,11 @@ static void telnetd_thread(void *arg)
             struct timeval rtv = { .tv_sec = 0, .tv_usec = 50 * 1000 };
             lwip_setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &rtv, sizeof(rtv));
         #endif
+        /* Every echoed keystroke and prompt is its own small send(); without
+         * this, Nagle holds each one back waiting to coalesce with the next
+         * while the peer's delayed ACK waits for it - the classic ~200ms-per-
+         * character telnet stall Nagle's algorithm was first described for. */
+        lwip_setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
         /* A peer that vanishes without closing (port scan, killed nc) stops
          * ACKing; once its window fills an untimed send blocks this thread
          * forever and the single-session server is wedged until reboot. */
@@ -305,8 +380,14 @@ void telnetd_init(void)
     stdio_set_driver_enabled(&pico_tee_driver, true);
 #endif
 
+    /* Raised one level above menu_task (both were at -3) so the telnet
+     * session isn't starved by OSD/background housekeeping competing at the
+     * same priority. Still well below com_task (-1, the FPGA SPI link) and
+     * nowhere near pio_usb_task's configMAX_PRIORITIES - this only changes
+     * who wins among the low-priority tasks, not whether pio_usb_task
+     * preempts everyone, which it still does regardless. */
     BaseType_t created = xTaskCreate(telnetd_thread, "telnetd", TELNETD_STACK_WORDS,
-                NULL, configMAX_PRIORITIES - 3, NULL);
+                NULL, configMAX_PRIORITIES - 2, NULL);
     if (created != pdPASS)
         debugf("TELNET: failed to create server task");
 }
