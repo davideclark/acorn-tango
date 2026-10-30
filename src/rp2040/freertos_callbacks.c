@@ -28,9 +28,6 @@ void vApplicationGetIdleTaskMemory(StaticTask_t **ppxIdleTaskTCBBuffer,
     configMINIMAL_STACK_SIZE is specified in words, not bytes. */
     *pulIdleTaskStackSize = configMINIMAL_STACK_SIZE;
 }
-#if configNUMBER_OF_CORES > 1
-// Core 0 runs the regular idle task above; the kernel asks for one passive
-// idle task per *additional* core, indexed 0 .. configNUMBER_OF_CORES-2.
 void vApplicationGetPassiveIdleTaskMemory(StaticTask_t **ppxIdleTaskTCBBuffer,
                                           StackType_t **ppxIdleTaskStackBuffer,
                                           uint32_t *pulIdleTaskStackSize,
@@ -38,11 +35,11 @@ void vApplicationGetPassiveIdleTaskMemory(StaticTask_t **ppxIdleTaskTCBBuffer,
     /* If the buffers to be provided to the Idle task are declared inside this
     function then they must be declared static – otherwise they will be
     allocated on the stack and so not exists after this function exits. */
-    static StaticTask_t xIdleTaskTCB[configNUMBER_OF_CORES - 1];
-    static StackType_t uxIdleTaskStack[configNUMBER_OF_CORES - 1][configMINIMAL_STACK_SIZE]
+    static StaticTask_t xIdleTaskTCB[configNUMBER_OF_CORES];
+    static StackType_t uxIdleTaskStack[configNUMBER_OF_CORES][configMINIMAL_STACK_SIZE]
         __attribute__((aligned));
 
-    configASSERT(xCoreID < configNUMBER_OF_CORES - 1);
+    configASSERT(xCoreID < configNUMBER_OF_CORES);
 
     /* Pass out a pointer to the StaticTask_t structure in which the Idle task’s
     state will be stored. */
@@ -56,7 +53,6 @@ void vApplicationGetPassiveIdleTaskMemory(StaticTask_t **ppxIdleTaskTCBBuffer,
     configMINIMAL_STACK_SIZE is specified in words, not bytes. */
     *pulIdleTaskStackSize = configMINIMAL_STACK_SIZE;
 }
-#endif
 
 /* configSUPPORT_STATIC_ALLOCATION and configUSE_TIMERS are both set to 1, so
 the application must provide an implementation of

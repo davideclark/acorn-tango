@@ -189,32 +189,7 @@ CFG_TUH_MEM_SECTION struct {
 
 TaskHandle_t pio_usb_task_handle = NULL;
 extern void usb_jtag_poll(void);
-
-static void usb_init(void) {
-  tusb_rhport_init_t host_init = {
-    .role = TUSB_ROLE_HOST,
-    .speed = TUSB_SPEED_AUTO
-  };
-  tusb_init(BOARD_TUH_RHPORT, &host_init);
-
-#if (MISTLE_BOARD == 4) || (MISTLE_BOARD == 5) || (MISTLE_BOARD == 6) || (MISTLE_BOARD == 7)
-  tusb_rhport_init_t dev_init = {
-    .role = TUSB_ROLE_DEVICE,
-    .speed = TUSB_SPEED_AUTO
-  };
-  tusb_init(BOARD_TUD_RHPORT, &dev_init);
-#endif
-}
-
 static void pio_usb_task(__attribute__((unused)) void *parms) {
-#if configNUMBER_OF_CORES > 1
-  // This task is pinned to core 1. PIO-USB's 1ms frame timer IRQ is
-  // registered on whichever core calls tusb_init(), so initialising here
-  // keeps the IRQ and tuh_task() together on core 1, as they were on the
-  // single core, and leaves core 0 free of both.
-  usb_init();
-#endif
-
   // mark all hid and xbox entries as unused
   for(int i=0;i<MAX_HID_DEVICES;i++)
     hid_device[i].dev_addr = 0xff;
@@ -2498,15 +2473,22 @@ void mcu_hw_init(void) {
 #endif
   
   tuh_hid_set_default_protocol(HID_PROTOCOL_REPORT);
-
-#if configNUMBER_OF_CORES > 1
-  // pio_usb_task initialises USB itself, on core 1
-  xTaskCreateAffinitySet(pio_usb_task, "usb_task", 2048, NULL, configMAX_PRIORITIES,
-                         1 << 1, &pio_usb_task_handle);
-#else
-  usb_init();
-  xTaskCreate(pio_usb_task, "usb_task", 2048, NULL, configMAX_PRIORITIES, &pio_usb_task_handle);
+  //  tuh_init(BOARD_TUH_RHPORT);
+  tusb_rhport_init_t host_init = {
+    .role = TUSB_ROLE_HOST,
+    .speed = TUSB_SPEED_AUTO
+  };
+  tusb_init(BOARD_TUH_RHPORT, &host_init);
+  
+#if (MISTLE_BOARD == 4) || (MISTLE_BOARD == 5) || (MISTLE_BOARD == 6) || (MISTLE_BOARD == 7)
+  tusb_rhport_init_t dev_init = {
+    .role = TUSB_ROLE_DEVICE,
+    .speed = TUSB_SPEED_AUTO
+  };
+  tusb_init(BOARD_TUD_RHPORT, &dev_init);
 #endif
+
+  xTaskCreate(pio_usb_task, "usb_task", 2048, NULL, configMAX_PRIORITIES, &pio_usb_task_handle);
 
 #ifdef WS2812_PIN
   uint offset = pio_add_program(pio0, &ws2812_program);  
@@ -2556,14 +2538,7 @@ void mcu_hw_init(void) {
     }
 #ifdef ENABLE_WIFI
   else {
-#if configNUMBER_OF_CORES > 1
-    // cyw43/btstack pin their worker task to the core cyw43_arch_init()
-    // runs on, so keep wifi on core 0, away from PIO-USB on core 1
-    xTaskCreateAffinitySet(wifi_task, (char *)"wifi_task", 2048, NULL, configMAX_PRIORITIES-10,
-                           1 << 0, NULL);
-#else
-    xTaskCreate(wifi_task, (char *)"wifi_task", 2048, NULL, configMAX_PRIORITIES-10, NULL);
-#endif
+    xTaskCreate(wifi_task, (char *)"wifi_task", 2048, NULL, configMAX_PRIORITIES-10, NULL);  
   }
 #endif
 

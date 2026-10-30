@@ -3,12 +3,12 @@
 
   Raspberry Pi Pico specific bluetooth HID driver for MiSTle
 
-  The pico btstack uses flash to store known bluetooth keys. In single
-  core builds
+  We are running RTOS in single core mode. The pico btstack uses flash
+  to store known bluetooth keys. Thus 
      PICO_FLASH_ASSUME_CORE1_SAFE
-  is set in CMakeList.txt so the flash wrapper knows that the second
-  core #1 is unused and can be ignored. SMP builds (ENABLE_SMP) leave it
-  unset and rely on the SDK's FreeRTOS-SMP lockout of the other core.
+  has to be set in CMakeList.txt to make sure the flash wrapper know that
+  the second core #1 is unused and that the flash routines can ignore the
+  second core.
      
   Based on:
   https://github.com/bluekitchen/btstack/tree/master/example/spp_streamer_client.c

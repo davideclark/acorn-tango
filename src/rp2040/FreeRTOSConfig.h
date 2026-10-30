@@ -120,20 +120,11 @@
 #define configTIMER_QUEUE_LENGTH                10
 #define configTIMER_TASK_STACK_DEPTH            1024
 
-#ifdef ENABLE_SMP
-// Both cores: PIO-USB (its task and its 1ms frame IRQ) gets core 1, so it
-// no longer starves everything else. Tasks of different priorities must be
-// allowed to run at the same time, or core 0 idles whenever pio_usb_task is
-// the highest-priority ready task.
-#define configNUMBER_OF_CORES          	        2
-#define configRUN_MULTIPLE_PRIORITIES           1
-#else
 // Single Core
 #define configNUMBER_OF_CORES          	        1
-#define configRUN_MULTIPLE_PRIORITIES           0
-#endif
 #define configNUM_CORES 	                configNUMBER_OF_CORES
 #define configTICK_CORE                         0
+#define configRUN_MULTIPLE_PRIORITIES           0
 #define configUSE_CORE_AFFINITY                 ((configNUMBER_OF_CORES>1)?1:0)
 #define configUSE_PASSIVE_IDLE_HOOK             0
 #define portSUPPORT_SMP                         1
@@ -148,12 +139,7 @@
 
 /* Set the following definitions to 1 to include the API function, or zero
 to exclude the API function. */
-#ifdef ENABLE_SMP
-// needed by the SDK's FreeRTOS-SMP flash lockout (pico_flash)
-#define INCLUDE_vTaskPrioritySet                1
-#else
 #define INCLUDE_vTaskPrioritySet                0
-#endif
 #define INCLUDE_uxTaskPriorityGet               0
 #define INCLUDE_vTaskDelete                     1
 #define INCLUDE_vTaskSuspend                    1
