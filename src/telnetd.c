@@ -163,8 +163,16 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
     } else if (!strcasecmp(verb, "reset")) {
         sys_run_action_by_name("reset");
         tn_puts(fd, "OK\r\n");
+    } else if (!strcasecmp(verb, "save")) {
+        /* the OSD's "Save settings" button runs this same core action */
+        if (config_get_action("save")) {
+            sys_run_action_by_name("save");
+            tn_puts(fd, "OK\r\n");
+        } else {
+            tn_puts(fd, "ERROR: this core has no save action\r\n");
+        }
     } else if (!strcasecmp(verb, "help") || !strcmp(verb, "?")) {
-        tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset\r\n");
+        tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset, save\r\n");
         tn_puts(fd, "drives (NanoMig): 0-3 = DF0:-DF3:  4 = DH0:  5 = DH1:\r\n");
     } else {
         tn_puts(fd, "ERROR: unknown command (try 'help')\r\n");
