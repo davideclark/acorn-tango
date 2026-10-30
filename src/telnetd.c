@@ -342,11 +342,6 @@ static void telnetd_thread(void *arg)
             struct timeval rtv = { .tv_sec = 0, .tv_usec = 50 * 1000 };
             lwip_setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &rtv, sizeof(rtv));
         #endif
-        /* Every echoed keystroke and prompt is its own small send(); without
-         * this, Nagle holds each one back waiting to coalesce with the next
-         * while the peer's delayed ACK waits for it - the classic ~200ms-per-
-         * character telnet stall Nagle's algorithm was first described for. */
-        lwip_setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
         /* A peer that vanishes without closing (port scan, killed nc) stops
          * ACKing; once its window fills an untimed send blocks this thread
          * forever and the single-session server is wedged until reboot. */
@@ -380,14 +375,8 @@ void telnetd_init(void)
     stdio_set_driver_enabled(&pico_tee_driver, true);
 #endif
 
-    /* Raised one level above menu_task (both were at -3) so the telnet
-     * session isn't starved by OSD/background housekeeping competing at the
-     * same priority. Still well below com_task (-1, the FPGA SPI link) and
-     * nowhere near pio_usb_task's configMAX_PRIORITIES - this only changes
-     * who wins among the low-priority tasks, not whether pio_usb_task
-     * preempts everyone, which it still does regardless. */
     BaseType_t created = xTaskCreate(telnetd_thread, "telnetd", TELNETD_STACK_WORDS,
-                NULL, configMAX_PRIORITIES - 2, NULL);
+                NULL, configMAX_PRIORITIES - 3, NULL);
     if (created != pdPASS)
         debugf("TELNET: failed to create server task");
 }
