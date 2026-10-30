@@ -2533,11 +2533,7 @@ void mcu_hw_init(void) {
   adc_init();
   adc_gpio_init(29);
   adc_select_input(3);
-  // wait a few ms to get a stable value. busy_wait, not sleep_ms: this runs
-  // before the scheduler starts, and on SMP FreeRTOS leaves interrupts off
-  // after any earlier API call (e.g. the SPI mutex), so sleep_ms's timer
-  // wakeup would never fire and boot would hang here
-  busy_wait_ms(10);
+  sleep_ms(10);  // wait a few ms to get a stable value
 
   uint16_t result = adc_read();
   debugf("ADC3 value: 0x%03x/%d -> VSYS = %.2fV", result, result, result * 3.3 / 65536 * 33);	 
