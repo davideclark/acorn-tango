@@ -142,20 +142,30 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
     if (n < 1) {
         /* blank line: just redraw the prompt */
     } else if (!strcasecmp(verb, "mount")) {
-        if (n < 3 || drive < 0) {
+        if (n < 3) {
             tn_puts(fd, "usage: mount <drive> <filename>\r\n");
+        } else if (drive < 0 || drive >= MAX_DRIVES) {
+            tn_puts(fd, "ERROR: no such drive (try 'help')\r\n");
         } else {
             char path[sizeof(CARD_MOUNTPOINT) + sizeof(name)];
             snprintf(path, sizeof(path), CARD_MOUNTPOINT "/%s", name);
             sdc_set_default(drive, path);
-            if (sdc_image_open(drive, sdc_get_image_name(drive)) == 0)
+            /* sdc_image_open() frees the drive's stored name before it uses
+             * its argument, so it must be given a copy (as sdc_mount_defaults
+             * does), or it reads freed memory and keeps a garbage name */
+            const char *stored = sdc_get_image_name(drive);
+            char local_name[sizeof(name)];
+            snprintf(local_name, sizeof(local_name), "%s", stored ? stored : "");
+            if (local_name[0] && sdc_image_open(drive, local_name) == 0)
                 tn_puts(fd, "OK\r\n");
             else
                 tn_puts(fd, "ERROR: mount failed\r\n");
         }
     } else if (!strcasecmp(verb, "eject")) {
-        if (n < 2 || drive < 0) {
+        if (n < 2) {
             tn_puts(fd, "usage: eject <drive>\r\n");
+        } else if (drive < 0 || drive >= MAX_DRIVES) {
+            tn_puts(fd, "ERROR: no such drive (try 'help')\r\n");
         } else {
             sdc_image_open(drive, NULL);
             tn_puts(fd, "OK\r\n");
