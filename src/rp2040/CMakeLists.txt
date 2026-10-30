@@ -97,14 +97,14 @@ add_executable(${PROJECT}
 family_add_pico_pio_usb(${PROJECT})
 
 target_compile_definitions(${PROJECT} PRIVATE
-        PICO_FLASH_ASSUME_CORE1_SAFE=1
         PIO_USB_DP_PIN_DEFAULT=2
         PICO_DEFAULT_PIO_USB_DP_PIN=2
 	# CFG_TUSB_DEBUG=2
 )
 
 if(${BOARD} STREQUAL PICO)
-   add_compile_definitions(${PROJECT} PRIVATE MISTLE_BOARD=0 ENABLE_WIFI ENABLE_BLUETOOTH)
+   add_compile_definitions(${PROJECT} PRIVATE MISTLE_BOARD=0 ENABLE_WIFI ENABLE_BLUETOOTH ENABLE_SMP)
+   set(ENABLE_SMP ON)
    add_custom_command(TARGET ${PROJECT} POST_BUILD COMMAND ${CMAKE_COMMAND} -E cmake_echo_color --cyan "Firmware has been built for Raspberry Pi Pico or Pico-W.")
 elseif(${BOARD} STREQUAL PICO2)
    add_compile_definitions(${PROJECT} PRIVATE MISTLE_BOARD=1 ENABLE_WIFI ENABLE_BLUETOOTH)
@@ -150,6 +150,13 @@ elseif(${BOARD} STREQUAL MSP2_20K)
    pico_generate_pio_header(${PROJECT} ${CMAKE_CURRENT_LIST_DIR}/jtag.pio)
 else()
    message(FATAL_ERROR "BOARD must be PICO, PICO2, WS2040ZERO, SH20KLITE, DEV20K, MSP20K, MSP2_20K or DEV25K")
+endif()
+
+# Single core: core 1 is idle, so btstack's flash writes (link keys) may
+# ignore it. With SMP core 1 runs code from flash and must be locked out,
+# which the SDK's FreeRTOS-SMP flash_safe_execute path does by itself.
+if(NOT ENABLE_SMP)
+   target_compile_definitions(${PROJECT} PRIVATE PICO_FLASH_ASSUME_CORE1_SAFE=1)
 endif()
 
 target_include_directories(${PROJECT} PRIVATE
