@@ -223,8 +223,24 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
             tn_puts(fd, "OK\r\n");
         }
     } else if (!strcasecmp(verb, "reset")) {
-        sys_run_action_by_name("reset");
-        tn_puts(fd, "OK\r\n");
+        /* 'reset hold' keeps the Amiga in reset while options change (a
+         * running program crashes when its CPU, memory or Kickstart change
+         * under it), 'reset release' lets it boot. Same R line the core's
+         * reset action pulses. */
+        char arg[16] = { 0 };
+        sscanf((char *)command, "%*s %15s", arg);
+        if (!arg[0]) {
+            sys_run_action_by_name("reset");
+            tn_puts(fd, "OK\r\n");
+        } else if (!strcasecmp(arg, "hold")) {
+            sys_set_val('R', 1);
+            tn_puts(fd, "OK\r\n");
+        } else if (!strcasecmp(arg, "release")) {
+            sys_set_val('R', 0);
+            tn_puts(fd, "OK\r\n");
+        } else {
+            tn_puts(fd, "usage: reset [hold|release]\r\n");
+        }
     } else if (!strcasecmp(verb, "save")) {
         /* the OSD's "Save settings" button runs this same core action */
         if (config_get_action("save")) {
@@ -276,8 +292,8 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
         lwip_close(fd);
         mcu_hw_reset();
     } else if (!strcasecmp(verb, "help") || !strcmp(verb, "?")) {
-        tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset, save,\r\n"
-                    "          set [<option> <value>], version, reboot\r\n");
+        tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset [hold|release],\r\n"
+                    "          save, set [<option> <value>], version, reboot\r\n");
         tn_puts(fd, "  reset = reset the Amiga, reboot = restart the companion\r\n");
         tn_puts(fd, "drives (NanoMig): 0-3 = DF0:-DF3:  4 = DH0:  5 = DH1:\r\n");
     } else {
