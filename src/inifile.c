@@ -431,6 +431,7 @@ static const struct {
   // (S)NTP
   { "NTP", "IP", CONFIG_TYPE_IP, NULL },
   { "NTP", "TIMEZONE", CONFIG_TYPE_INT, NULL },
+  { "NTP", "DST", CONFIG_TYPE_INT, NULL },          // 1 = European/UK summer time
 
   // PPP server on the serial port (peer: address of the Amiga, see ppp_port.c)
   { "PPP", "IP", CONFIG_TYPE_IP, NULL },

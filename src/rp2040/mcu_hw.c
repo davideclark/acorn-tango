@@ -869,11 +869,39 @@ static void netif_status_callback(struct netif *netif) {
 /* Number of seconds between 1970 and Feb 7, 2036 06:28:16 UTC (epoch 1) */
 #define DIFF_SEC_1970_2036          ((u32_t)2085978496L)
 
+// seconds since 1970 of a UTC date and hour (year e.g. 2026, month 1..12), the
+// days-from-civil algorithm, so no time zone of the C library is involved
+static time_t utc_seconds(int year, int month, int day, int hour) {
+  year -= month <= 2;
+  int era = year / 400;
+  int yoe = year - era * 400;
+  int doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
+  int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return ((time_t)era * 146097 + doe - 719468) * 86400 + hour * 3600;
+}
+
+// 01:00 UTC on the last Sunday of a month with 31 days (March, October)
+static time_t last_sunday_0100(int year, int month) {
+  time_t t = utc_seconds(year, month, 31, 1);
+  return t - (time_t)gmtime(&t)->tm_wday * 86400;
+}
+
+// European summer time, also the UK's: from 01:00 UTC on the last Sunday of
+// March to 01:00 UTC on the last Sunday of October, everywhere at the same moment
+static bool eu_summer_time(time_t utc) {
+  int year = 1900 + gmtime(&utc)->tm_year;
+  return utc >= last_sunday_0100(year, 3) && utc < last_sunday_0100(year, 10);
+}
+
 void sntp_set_system_time(u32_t sec) {
   debugf("%s(%lu)", __FUNCTION__, sec);
 
-  time_t ut = sec + 3600 * inifile_config_get_int("ntp", "timezone", 0);
+  // [NTP] TIMEZONE is the standard offset in hours, [NTP] DST=1 adds the
+  // hour of European (and UK) summer time when it applies
+  bool dst = inifile_config_get_int("ntp", "dst", 0) == 1 && eu_summer_time(sec);
+  time_t ut = sec + 3600 * (inifile_config_get_int("ntp", "timezone", 0) + (dst ? 1 : 0));
   struct tm* timeinfo = gmtime(&ut);
+  timeinfo->tm_isdst = dst;
 
   // time is UTC ...
   debugf(" YEAR:     %u", 1900 + timeinfo->tm_year);
