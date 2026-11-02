@@ -948,11 +948,12 @@ static int wifi_file_edit(int op, int k, const char *ssid, const char *pass) {
 
   const char *eol = "\n";
   bool eol_known = false, appended = false, skipping = false, saw_wifi = false, last_nl = true;
-  int si = 0, pi = 0;
+  int si = 0, pi = 0, pending = 0;   // pending: blank lines inside [WIFI] not written yet, so a new network goes before them
   in_wifi = false;
   at_start = true;
   while(f_gets(line, WIFI_LINE_LEN, in)) {
     size_t n = strlen(line);
+    bool blank = false;
     if(at_start) {
       skipping = false;
       if(!eol_known && n && line[n-1] == '\n') {          // keep the file's own line ending
@@ -961,13 +962,16 @@ static int wifi_file_edit(int op, int k, const char *ssid, const char *pass) {
       }
       bool w;
       if(wifi_line_is_section(line, &w)) {
-	if(in_wifi && op == WE_ADD && !appended) {         // the end of [WIFI]: the new network goes here
-	  if(!wifi_put_pair(out, ssid, pass, eol) || !wifi_put(out, eol, strlen(eol))) goto unlock;
+	if(in_wifi && op == WE_ADD && !appended) {         // the end of [WIFI]: the new network goes here,
+	  if(!wifi_put_pair(out, ssid, pass, eol)) goto unlock;   // before any blank lines that end the section
 	  appended = true;
 	}
 	in_wifi = w;
 	if(w) saw_wifi = true;
       } else if(in_wifi) {
+	blank = n < WIFI_LINE_LEN - 1 && line[n-1] == '\n';
+	for(size_t i = 0; blank && i < n; i++)
+	  if(!iswhite(line[i])) blank = false;
 	int key = wifi_line_key(line);
 	if(key == 1) {
 	  if(op == WE_DELETE && si == k) skipping = true;
@@ -984,7 +988,13 @@ static int wifi_file_edit(int op, int k, const char *ssid, const char *pass) {
 	}
       }
     }
-    if(!skipping && !wifi_put(out, line, n)) goto unlock;
+    if(blank) {
+      pending++;                                       // written later, before the next real line
+    } else if(!skipping) {
+      for(; pending; pending--)
+	if(!wifi_put(out, eol, strlen(eol))) goto unlock;
+      if(!wifi_put(out, line, n)) goto unlock;
+    }
     at_start = n && line[n-1] == '\n';
     last_nl = at_start;
   }
@@ -994,6 +1004,8 @@ static int wifi_file_edit(int op, int k, const char *ssid, const char *pass) {
     if(!saw_wifi && (!wifi_put(out, "[WIFI]", 6) || !wifi_put(out, eol, strlen(eol)))) goto unlock;
     if(!wifi_put_pair(out, ssid, pass, eol)) goto unlock;
   }
+  for(; pending; pending--)                            // blank lines that ended the file
+    if(!wifi_put(out, eol, strlen(eol))) goto unlock;
 
   f_close(in);  in_open = false;
   if(f_close(out) != FR_OK) { out_open = false; goto unlock; }
