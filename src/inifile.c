@@ -537,6 +537,32 @@ bool inifile_config_has(char *section, char *name) {
   return inifile_config_get(section, name) != NULL;
 }
 
+// The n-th *line* with this name in this section (counting in file order, from 0). A name
+// that is repeated is stored as separate entries, one per line, and inifile_config_get()
+// only reaches the first of them. Used for lists, e.g. several SSID= / PASS= pairs.
+static struct config_s *inifile_config_get_nth(char *section, char *name, int n) {
+  for(struct config_section_s *sec = config_sections; sec; sec = sec->next) {
+    if(strcasecmp(section, sec->name)) continue;
+    for(struct config_s *cfg = sec->cfg; cfg; cfg = cfg->next)
+      if(!strcasecmp(name, cfg->name) && !n--)
+	return cfg;
+  }
+  return NULL;
+}
+
+int inifile_config_num_entries(char *section, char *name) {
+  int num = 0;
+  while(inifile_config_get_nth(section, name, num)) num++;
+  return num;
+}
+
+char *inifile_config_get_str_n(char *section, char *name, int n) {
+  struct config_s *cfg = inifile_config_get_nth(section, name, n);
+  if(!cfg || !cfg->value) return NULL;
+
+  return cfg->value->data.str;
+}
+
 int inifile_config_num_values(char *section, char *name) {
   struct config_s *cfg = inifile_config_get(section, name);
   if(!cfg) return 0;

@@ -30,5 +30,8 @@ uint32_t inifile_config_get_ip(char *section, char *name, uint32_t def);
 int inifile_config_get_int(char *section, char *name, int def);
 char *inifile_config_get_str(char *section, char *name);
 int inifile_config_num_values(char *section, char *name);
+// lists: a name repeated on several lines (SSID=, PASS=, SSID=, PASS=, ...). The n-th line, from 0.
+int inifile_config_num_entries(char *section, char *name);   // how many lines carry this name
+char *inifile_config_get_str_n(char *section, char *name, int n);   // NULL if there is no n-th line
 
 #endif // INIFILE_H

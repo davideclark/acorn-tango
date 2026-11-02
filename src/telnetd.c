@@ -23,6 +23,7 @@
 #include "sysctrl.h"
 #include "mcu_hw.h"
 #include "menu.h"
+#include "inifile.h"
 #include "fw_version.h"
 #endif
 
@@ -284,6 +285,15 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
                      cfg->name, cfg->version);
             tn_puts(fd, line);
         }
+        /* the live FreeRTOS heap (a fixed array; the linker's RAM figure says nothing about
+         * how much of it is free) and the saved WiFi networks, for before/after comparisons */
+        snprintf(line, sizeof(line), "heap: %u free, %u lowest ever, of %u bytes\r\n",
+                 (unsigned)xPortGetFreeHeapSize(), (unsigned)xPortGetMinimumEverFreeHeapSize(),
+                 (unsigned)configTOTAL_HEAP_SIZE);
+        tn_puts(fd, line);
+        snprintf(line, sizeof(line), "wifi networks in config.ini: %d\r\n",
+                 inifile_config_num_entries("wifi", "ssid"));
+        tn_puts(fd, line);
     } else if (!strcasecmp(verb, "reboot")) {
         /* same as holding S1 for 2s: mcu_hw_reset() also leaves the access
          * point first, so the reconnect after the restart isn't refused */
