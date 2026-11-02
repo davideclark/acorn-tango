@@ -768,6 +768,16 @@ void inifile_config_read(void) {
   sdc_lock();  // get exclusive access to the file system
 
   FIL fil;
+
+  // A WiFi list change swaps config.ini for config.tmp via config.bak. If the power went
+  // exactly between those two renames, config.ini is missing and config.bak is the good file.
+  if(f_stat(filename, NULL) == FR_NO_FILE) {
+    char bak[40];
+    snprintf(bak, sizeof(bak), "%s/config.bak", CARD_MOUNTPOINT);
+    if(f_stat(bak, NULL) == FR_OK && f_rename(bak, filename) == FR_OK)
+      ini_debugf("config.ini was missing, restored it from config.bak");
+  }
+
   if(f_open(&fil, filename, FA_OPEN_EXISTING | FA_READ) == FR_OK) {
     // a WPA key has up to 63 characters, PASS= and the key must fit,
     // with room for spaces and a short comment
@@ -834,6 +844,260 @@ void inifile_config_read(void) {
 
 bool inifile_config_is_read(void) {
   return config_read_done;
+}
+
+// --------------------------------------------------------------------
+// ------ saved WiFi networks: change the [WIFI] list in config.ini -----
+// --------------------------------------------------------------------
+//
+// The list is the SSID= / PASS= lines of the [WIFI] section; the k-th SSID goes with the k-th
+// PASS. Changing it rewrites config.ini as a stream (two passes over the file, a small line
+// buffer, no copy of the whole file in RAM) into config.tmp and then swaps the files; every
+// other line of the file is copied unchanged. The old file stays as config.bak.
+
+#define WIFI_LINE_LEN 128
+
+enum { WE_ADD, WE_SETPASS, WE_DELETE };
+
+// A string we can store in config.ini: no control characters, no ';' (it starts a comment),
+// no space or tab at either end (the parser trims them).
+static bool wifi_text_ok(const char *s, size_t min, size_t max) {
+  size_t n = strlen(s);
+  if(n < min || n > max) return false;
+  if(iswhite(s[0]) || iswhite(s[n-1])) return false;
+  for(size_t i = 0; i < n; i++)
+    if((unsigned char)s[i] < 32 || s[i] == 127 || s[i] == ';') return false;
+  return true;
+}
+
+// Is this (first chunk of a) line "SSID=" (returns 1) or "PASS=" (returns 2)? Else 0.
+static int wifi_line_key(const char *l) {
+  int key;
+  while(*l == ' ' || *l == '\t') l++;
+  if(!strncasecmp(l, "SSID", 4))      key = 1;
+  else if(!strncasecmp(l, "PASS", 4)) key = 2;
+  else return 0;
+  l += 4;
+  while(*l == ' ' || *l == '\t') l++;
+  return *l == '=' ? key : 0;
+}
+
+// Is this a "[section]" line? Sets *is_wifi if it is [WIFI].
+static bool wifi_line_is_section(const char *l, bool *is_wifi) {
+  while(*l == ' ' || *l == '\t') l++;
+  if(*l != '[') return false;
+  *is_wifi = !strncasecmp(l, "[WIFI]", 6);
+  return true;
+}
+
+static bool wifi_put(FIL *f, const char *s, size_t n) {
+  UINT bw;
+  return f_write(f, s, n, &bw) == FR_OK && bw == n;
+}
+
+static bool wifi_put_pair(FIL *f, const char *ssid, const char *pass, const char *eol) {
+  char buf[96];
+  int n = snprintf(buf, sizeof(buf), "SSID=%s%s", ssid, eol);
+  if(!wifi_put(f, buf, n)) return false;
+  n = snprintf(buf, sizeof(buf), "PASS=%s%s", pass, eol);
+  return wifi_put(f, buf, n);
+}
+
+static int wifi_file_edit(int op, int k, const char *ssid, const char *pass) {
+  int ret = INIFILE_WIFI_ERR_MEM;
+  FIL *in = pvPortMalloc(sizeof(FIL));             // each carries a 512 byte sector buffer: heap, not stack
+  FIL *out = pvPortMalloc(sizeof(FIL));
+  char *line = pvPortMalloc(WIFI_LINE_LEN);
+  bool in_open = false, out_open = false;
+  char p_ini[40], p_tmp[40], p_bak[40];
+
+  if(!in || !out || !line) goto freemem;
+  snprintf(p_ini, sizeof(p_ini), "%s/%s", CARD_MOUNTPOINT, CONFIG_INI);
+  snprintf(p_tmp, sizeof(p_tmp), "%s/config.tmp", CARD_MOUNTPOINT);
+  snprintf(p_bak, sizeof(p_bak), "%s/config.bak", CARD_MOUNTPOINT);
+
+  sdc_lock();
+  ret = INIFILE_WIFI_ERR_IO;
+  if(f_open(in, p_ini, FA_OPEN_EXISTING | FA_READ) != FR_OK) goto unlock;
+  in_open = true;
+
+  // pass 1: how many SSID / PASS lines does the [WIFI] section hold?
+  int ssids = 0, passes = 0;
+  bool in_wifi = false, at_start = true;
+  while(f_gets(line, WIFI_LINE_LEN, in)) {
+    size_t n = strlen(line);
+    if(at_start) {
+      bool w;
+      if(wifi_line_is_section(line, &w)) in_wifi = w;
+      else if(in_wifi) {
+	int key = wifi_line_key(line);
+	if(key == 1) ssids++;
+	else if(key == 2) passes++;
+      }
+    }
+    at_start = n && line[n-1] == '\n';
+  }
+  if(ssids != passes)                       { ret = INIFILE_WIFI_ERR_INCONSISTENT; goto unlock; }
+  if(op == WE_ADD && ssids >= INIFILE_WIFI_MAX) { ret = INIFILE_WIFI_ERR_FULL; goto unlock; }
+  if(op != WE_ADD && (k < 0 || k >= ssids)) { ret = INIFILE_WIFI_ERR_NOTFOUND; goto unlock; }
+
+  // pass 2: copy to config.tmp, changing only the wanted lines
+  if(f_lseek(in, 0) != FR_OK) goto unlock;
+  if(f_open(out, p_tmp, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) goto unlock;
+  out_open = true;
+
+  const char *eol = "\n";
+  bool eol_known = false, appended = false, skipping = false, saw_wifi = false, last_nl = true;
+  int si = 0, pi = 0;
+  in_wifi = false;
+  at_start = true;
+  while(f_gets(line, WIFI_LINE_LEN, in)) {
+    size_t n = strlen(line);
+    if(at_start) {
+      skipping = false;
+      if(!eol_known && n && line[n-1] == '\n') {          // keep the file's own line ending
+	if(n >= 2 && line[n-2] == '\r') eol = "\r\n";
+	eol_known = true;
+      }
+      bool w;
+      if(wifi_line_is_section(line, &w)) {
+	if(in_wifi && op == WE_ADD && !appended) {         // the end of [WIFI]: the new network goes here
+	  if(!wifi_put_pair(out, ssid, pass, eol) || !wifi_put(out, eol, strlen(eol))) goto unlock;
+	  appended = true;
+	}
+	in_wifi = w;
+	if(w) saw_wifi = true;
+      } else if(in_wifi) {
+	int key = wifi_line_key(line);
+	if(key == 1) {
+	  if(op == WE_DELETE && si == k) skipping = true;
+	  si++;
+	} else if(key == 2) {
+	  if(pi == k && op == WE_SETPASS) {                // new password in place of the old line
+	    char buf[96];
+	    int m = snprintf(buf, sizeof(buf), "PASS=%s%s", pass, eol);
+	    if(!wifi_put(out, buf, m)) goto unlock;
+	    skipping = true;
+	  } else if(pi == k && op == WE_DELETE)
+	    skipping = true;
+	  pi++;
+	}
+      }
+    }
+    if(!skipping && !wifi_put(out, line, n)) goto unlock;
+    at_start = n && line[n-1] == '\n';
+    last_nl = at_start;
+  }
+
+  if(op == WE_ADD && !appended) {                      // [WIFI] was the last section, or is missing
+    if(!last_nl && !wifi_put(out, eol, strlen(eol))) goto unlock;
+    if(!saw_wifi && (!wifi_put(out, "[WIFI]", 6) || !wifi_put(out, eol, strlen(eol)))) goto unlock;
+    if(!wifi_put_pair(out, ssid, pass, eol)) goto unlock;
+  }
+
+  f_close(in);  in_open = false;
+  if(f_close(out) != FR_OK) { out_open = false; goto unlock; }
+  out_open = false;
+
+  // swap: the old file is kept as config.bak; if the second rename fails the first is undone
+  f_unlink(p_bak);
+  if(f_rename(p_ini, p_bak) != FR_OK) goto unlock;
+  if(f_rename(p_tmp, p_ini) != FR_OK) { f_rename(p_bak, p_ini); goto unlock; }
+  ret = INIFILE_WIFI_OK;
+
+unlock:
+  if(in_open) f_close(in);
+  if(out_open) f_close(out);
+  if(ret != INIFILE_WIFI_OK) f_unlink(p_tmp);
+  sdc_unlock();
+freemem:
+  vPortFree(line);
+  vPortFree(out);
+  vPortFree(in);
+  return ret;
+}
+
+// the in-memory list, kept in step with the file so no reboot is needed
+
+static void config_add_string(struct config_section_s *sec, const char *name, const char *value) {
+  struct config_s **cfg = &(sec->cfg);
+  while(*cfg) cfg = &((*cfg)->next);
+  *cfg = pvPortMalloc(sizeof(struct config_s));
+  (*cfg)->name = StrDup(name);
+  (*cfg)->type = CONFIG_TYPE_STRING;
+  (*cfg)->value = NULL;
+  (*cfg)->next = NULL;
+  inifile_config_append_value(cfg)->data.str = StrDup(value);
+}
+
+static void config_wifi_append(const char *ssid, const char *pass) {
+  struct config_section_s *sec = NULL;
+  for(struct config_section_s *s = config_sections; s; s = s->next)
+    if(!strcasecmp(s->name, "WIFI")) sec = s;
+  if(!sec) {
+    char marker[] = "[WIFI]";
+    inifile_config_parse_line(marker);                // creates the section
+    for(struct config_section_s *s = config_sections; s; s = s->next)
+      if(!strcasecmp(s->name, "WIFI")) sec = s;
+    if(!sec) return;
+  }
+  config_add_string(sec, "SSID", ssid);
+  config_add_string(sec, "PASS", pass);
+}
+
+static void config_wifi_set_pass(int k, const char *pass) {
+  struct config_s *cfg = inifile_config_get_nth("WIFI", "PASS", k);
+  if(!cfg || !cfg->value) return;
+  vPortFree(cfg->value->data.str);
+  cfg->value->data.str = StrDup(pass);
+}
+
+static void config_remove_nth(const char *section, const char *name, int n) {
+  for(struct config_section_s *sec = config_sections; sec; sec = sec->next) {
+    if(strcasecmp(section, sec->name)) continue;
+    for(struct config_s **p = &(sec->cfg); *p; p = &((*p)->next))
+      if(!strcasecmp(name, (*p)->name) && !n--) {
+	struct config_s *dead = *p;
+	*p = dead->next;
+	while(dead->value) {
+	  struct config_value_s *v = dead->value;
+	  dead->value = v->next;
+	  if(dead->type == CONFIG_TYPE_STRING) vPortFree(v->data.str);
+	  vPortFree(v);
+	}
+	vPortFree(dead->name);
+	vPortFree(dead);
+	return;
+      }
+  }
+}
+
+// position (0-based) of this SSID in the saved list, or -1
+static int wifi_find(const char *ssid) {
+  const char *s;
+  for(int i = 0; (s = inifile_config_get_str_n("WIFI", "SSID", i)) != NULL; i++)
+    if(!strcmp(s, ssid)) return i;
+  return -1;
+}
+
+int inifile_wifi_save(const char *ssid, const char *pass) {
+  if(!wifi_text_ok(ssid, 1, 32) || !wifi_text_ok(pass, 8, 63)) return INIFILE_WIFI_ERR_BADCHAR;
+  int k = wifi_find(ssid);
+  int r = wifi_file_edit(k < 0 ? WE_ADD : WE_SETPASS, k, ssid, pass);
+  if(r != INIFILE_WIFI_OK) return r;
+  if(k < 0) config_wifi_append(ssid, pass);
+  else      config_wifi_set_pass(k, pass);
+  return INIFILE_WIFI_OK;
+}
+
+int inifile_wifi_forget(const char *ssid) {
+  int k = wifi_find(ssid);
+  if(k < 0) return INIFILE_WIFI_ERR_NOTFOUND;
+  int r = wifi_file_edit(WE_DELETE, k, NULL, NULL);
+  if(r != INIFILE_WIFI_OK) return r;
+  config_remove_nth("WIFI", "SSID", k);
+  config_remove_nth("WIFI", "PASS", k);
+  return INIFILE_WIFI_OK;
 }
 
 void inifile_config_wait(void) {

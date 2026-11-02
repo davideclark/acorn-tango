@@ -34,4 +34,20 @@ int inifile_config_num_values(char *section, char *name);
 int inifile_config_num_entries(char *section, char *name);   // how many lines carry this name
 char *inifile_config_get_str_n(char *section, char *name, int n);   // NULL if there is no n-th line
 
+// The saved WiFi networks ([WIFI] SSID= / PASS= lines of config.ini, the k-th SSID goes with the k-th
+// PASS). These rewrite config.ini (the old file stays as config.bak) and the in-memory list.
+// SSID 1 to 32 characters, password 8 to 63; no control characters, no ';', no space at either end.
+#define INIFILE_WIFI_MAX 10
+enum {
+  INIFILE_WIFI_OK = 0,
+  INIFILE_WIFI_ERR_IO = -1,            // config.ini could not be read or written
+  INIFILE_WIFI_ERR_FULL = -2,          // already INIFILE_WIFI_MAX networks
+  INIFILE_WIFI_ERR_NOTFOUND = -3,      // no such saved network
+  INIFILE_WIFI_ERR_INCONSISTENT = -4,  // the file has a different number of SSID and PASS lines
+  INIFILE_WIFI_ERR_MEM = -5,
+  INIFILE_WIFI_ERR_BADCHAR = -6        // length or characters that config.ini cannot hold
+};
+int inifile_wifi_save(const char *ssid, const char *pass);   // add, or change the password of a saved network
+int inifile_wifi_forget(const char *ssid);
+
 #endif // INIFILE_H

@@ -1,8 +1,8 @@
 /*
   wifi_ctl.c
 
-  'wifi status | list | scan'. Read-only: nothing here changes the WiFi connection or
-  config.ini (joining and saving come in later steps).
+  'wifi status | list | scan | add | forget'. status, list and scan only look; add and forget
+  change the saved network list in config.ini (joining comes in a later step).
 
   Passwords are never printed: nothing needs to read one back.
 */
@@ -184,6 +184,78 @@ static void cmd_scan(wifi_out_fn out, void *ctx) {
   vPortFree(sc);
 }
 
+// One argument: "in quotes, with \" and \\ for a quote or a backslash", or a bare word. Returns the
+// position after it, or NULL if it is missing, malformed or does not fit in dst.
+static const char *next_arg(const char *p, char *dst, size_t max) {
+  while(*p == ' ') p++;
+  if(!*p) return NULL;
+  size_t n = 0;
+  if(*p == '"') {
+    p++;
+    while(*p && *p != '"') {
+      if(*p == '\\' && (p[1] == '"' || p[1] == '\\')) p++;
+      if(n + 1 >= max) return NULL;
+      dst[n++] = *p++;
+    }
+    if(*p != '"') return NULL;                       // no closing quote
+    p++;
+  } else {
+    while(*p && *p != ' ') {
+      if(n + 1 >= max) return NULL;
+      dst[n++] = *p++;
+    }
+  }
+  dst[n] = '\0';
+  return p;
+}
+
+static bool only_spaces(const char *p) {
+  while(*p == ' ') p++;
+  return !*p;
+}
+
+static const char *save_error(int r) {
+  switch(r) {
+  case INIFILE_WIFI_ERR_FULL:
+    return "ERROR: the list is full (10 networks), forget one first\r\n";
+  case INIFILE_WIFI_ERR_NOTFOUND:
+    return "ERROR: no such saved network\r\n";
+  case INIFILE_WIFI_ERR_BADCHAR:
+    return "ERROR: SSID 1 to 32 and password 8 to 63 characters, no ';', no space at either end\r\n";
+  case INIFILE_WIFI_ERR_INCONSISTENT:
+    return "ERROR: config.ini has a different number of SSID and PASS lines, fix it by hand first\r\n";
+  case INIFILE_WIFI_ERR_MEM:
+    return "ERROR: out of memory\r\n";
+  default:
+    return "ERROR: config.ini could not be updated\r\n";
+  }
+}
+
+// wifi add "<ssid>" "<password>": save a network, or change the password of a saved one. Does not connect.
+static void cmd_add(const char *args, wifi_out_fn out, void *ctx) {
+  char ssid[40], pass[72];                           // longer than allowed, so a too long one is refused, not cut
+  const char *p = next_arg(args, ssid, sizeof(ssid));
+  p = p ? next_arg(p, pass, sizeof(pass)) : NULL;
+  if(!p || !only_spaces(p)) {
+    out(ctx, "usage: wifi add \"<ssid>\" \"<password>\"\r\n");
+    return;
+  }
+  int r = inifile_wifi_save(ssid, pass);
+  out(ctx, r == INIFILE_WIFI_OK ? "OK\r\n" : save_error(r));
+}
+
+// wifi forget "<ssid>": remove a saved network (a connection already up stays up)
+static void cmd_forget(const char *args, wifi_out_fn out, void *ctx) {
+  char ssid[40];
+  const char *p = next_arg(args, ssid, sizeof(ssid));
+  if(!p || !only_spaces(p)) {
+    out(ctx, "usage: wifi forget \"<ssid>\"\r\n");
+    return;
+  }
+  int r = inifile_wifi_forget(ssid);
+  out(ctx, r == INIFILE_WIFI_OK ? "OK\r\n" : save_error(r));
+}
+
 void wifi_ctl_command(const char *args, wifi_out_fn out, void *ctx) {
   while(*args == ' ') args++;
 
@@ -195,7 +267,9 @@ void wifi_ctl_command(const char *args, wifi_out_fn out, void *ctx) {
   if(!*args || !strncasecmp(args, "status", 6)) cmd_status(out, ctx);
   else if(!strncasecmp(args, "list", 4))        cmd_list(out, ctx);
   else if(!strncasecmp(args, "scan", 4))        cmd_scan(out, ctx);
-  else out(ctx, "usage: wifi [status|list|scan]\r\n");
+  else if(!strncasecmp(args, "add", 3))         cmd_add(args + 3, out, ctx);
+  else if(!strncasecmp(args, "forget", 6))      cmd_forget(args + 6, out, ctx);
+  else out(ctx, "usage: wifi [status|list|scan|add \"<ssid>\" \"<password>\"|forget \"<ssid>\"]\r\n");
 }
 
 #endif // ENABLE_WIFI
