@@ -24,6 +24,9 @@
 #include "mcu_hw.h"
 #include "menu.h"
 #include "inifile.h"
+#if (defined(PICO_RP2040) || defined(PICO_RP2350)) && defined(ENABLE_WIFI)
+#include "wifi_ctl.h"
+#endif
 #include "fw_version.h"
 #endif
 
@@ -120,6 +123,14 @@ static void tn_puts(int fd, const char *s)
 {
     tn_send(fd, s, (int)strlen(s));
 }
+
+#if (defined(PICO_RP2040) || defined(PICO_RP2350)) && defined(ENABLE_WIFI)
+/* output callback for the 'wifi' command, which does not know about sockets */
+static void tn_wifi_out(void *ctx, const char *s)
+{
+    tn_puts((int)(intptr_t)ctx, s);
+}
+#endif
 
 #if !defined(PICO_RP2040) && !defined(PICO_RP2350)
 static void telnetd_execute_command(uint8_t *command, size_t *length)
@@ -294,6 +305,15 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
         snprintf(line, sizeof(line), "wifi networks in config.ini: %d\r\n",
                  inifile_config_num_entries("wifi", "ssid"));
         tn_puts(fd, line);
+#if defined(ENABLE_WIFI)
+    } else if (!strcasecmp(verb, "wifi")) {
+        /* the rest of the line after the word "wifi" */
+        const char *args = (const char *)command;
+        while (*args == ' ')
+            args++;
+        args += strlen(verb);
+        wifi_ctl_command(args, tn_wifi_out, (void *)(intptr_t)fd);
+#endif
     } else if (!strcasecmp(verb, "reboot")) {
         /* same as holding S1 for 2s: mcu_hw_reset() also leaves the access
          * point first, so the reconnect after the restart isn't refused */
@@ -303,7 +323,8 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
         mcu_hw_reset();
     } else if (!strcasecmp(verb, "help") || !strcmp(verb, "?")) {
         tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset [hold|release],\r\n"
-                    "          save, set [<option> <value>], version, reboot\r\n");
+                    "          save, set [<option> <value>], version, reboot,\r\n"
+                    "          wifi [status|list|scan]\r\n");
         tn_puts(fd, "  reset = reset the Amiga, reboot = restart the companion\r\n");
         tn_puts(fd, "drives (NanoMig): 0-3 = DF0:-DF3:  4 = DH0:  5 = DH1:\r\n");
     } else {

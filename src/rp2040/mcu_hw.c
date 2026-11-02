@@ -1498,6 +1498,18 @@ static const char *auth_mode_str(int authmode) {
   return mode_str[i].str;
 }
 
+// Read-only view of the WiFi state for the 'wifi' shell command (wifi_ctl.c)
+static char wifi_current_ssid[33];       // the network mcu_hw_wifi_connect() last joined
+bool mcu_hw_wifi_present(void) {
+  return (network_status & NETWORK_STATUS_WIFI) != 0;
+}
+const char *mcu_hw_wifi_ssid(void) {     // NULL unless connected
+  return ((network_status & NETWORK_STATUS_UP) && wifi_current_ssid[0]) ? wifi_current_ssid : NULL;
+}
+const char *mcu_hw_wifi_auth_str(int authmode) {
+  return auth_mode_str(authmode);
+}
+
 static mcu_hw_wifi_scan_cb_func wifi_scan_cb = NULL;
 static int scan_result(__attribute__((unused)) void *env, const cyw43_ev_scan_result_t *result) {
   if (result) {
@@ -1669,6 +1681,7 @@ bool mcu_hw_wifi_connect(char *ssid, char *key) {
       at_wifi_puts("\r\nConnected\r\n");
     
     network_status |= NETWORK_STATUS_UP;
+    strncpy(wifi_current_ssid, ssid, sizeof(wifi_current_ssid) - 1);   // for 'wifi status'
   }
   return true;
 }

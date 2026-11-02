@@ -92,6 +92,7 @@ add_executable(${PROJECT}
 	../ps2helper.c
 	../ftpd.c
 	../telnetd.c
+	../wifi_ctl.c
 	../hidkeys.c
 )
 
