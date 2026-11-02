@@ -1,8 +1,9 @@
 /*
   wifi_ctl.c
 
-  'wifi status | list | scan | add | forget'. status, list and scan only look; add and forget
-  change the saved network list in config.ini (joining comes in a later step).
+  'wifi status | list | scan | add | forget | connect | join'. status, list and scan only look;
+  add and forget change the saved network list in config.ini; connect and join change the
+  network the Pico is on (join saves the network only if it joined).
 
   Passwords are never printed: nothing needs to read one back.
 */
@@ -28,6 +29,9 @@
 extern bool mcu_hw_wifi_present(void);
 extern const char *mcu_hw_wifi_ssid(void);        // NULL unless joined
 extern const char *mcu_hw_wifi_auth_str(int authmode);
+extern int mcu_hw_wifi_join_quiet(const char *ssid, const char *key, uint32_t timeout_ms);   // 0 or PICO_ERROR_*
+
+#define JOIN_TIMEOUT_MS 25000
 
 #define SCAN_MAX 16          // networks kept from a scan (the strongest)
 #define SCAN_TIMEOUT_MS 10000
@@ -129,7 +133,9 @@ static void cmd_list(wifi_out_fn out, void *ctx) {
   out(ctx, "(* = connected)\r\n");
 }
 
-static void cmd_scan(wifi_out_fn out, void *ctx) {
+// Scan and return the networks in range, strongest first, as a heap block the caller frees with
+// vPortFree(). NULL (after saying why) if the scan could not run or did not finish.
+static net_t *scan_sorted(int *count, wifi_out_fn out, void *ctx) {
   // The scan calls back into scan_cb() until it is over, so the context must outlive this
   // function if the wait ever gives up: it lives on the heap and is only freed after a
   // scan that really finished.
@@ -139,7 +145,7 @@ static void cmd_scan(wifi_out_fn out, void *ctx) {
     out(ctx, "ERROR: out of memory\r\n");
     if(sc) vPortFree(sc);
     if(list) vPortFree(list);
-    return;
+    return NULL;
   }
   sc->list = list;
   sc->n = 0;
@@ -149,7 +155,7 @@ static void cmd_scan(wifi_out_fn out, void *ctx) {
     out(ctx, "ERROR: scan not possible right now (another scan running?)\r\n");
     vPortFree(list);
     vPortFree(sc);
-    return;
+    return NULL;
   }
 
   out(ctx, "scanning...\r\n");
@@ -159,7 +165,7 @@ static void cmd_scan(wifi_out_fn out, void *ctx) {
       // give up waiting, but leak the context (about 700 bytes) instead of freeing memory
       // the scan may still write to
       out(ctx, "ERROR: scan did not finish\r\n");
-      return;
+      return NULL;
     }
     vTaskDelay(pdMS_TO_TICKS(10));
   }
@@ -172,8 +178,18 @@ static void cmd_scan(wifi_out_fn out, void *ctx) {
     list[j + 1] = t;
   }
 
-  if(!sc->n) out(ctx, "no networks found\r\n");
-  for(int i = 0; i < sc->n; i++) {
+  *count = sc->n;
+  vPortFree(sc);
+  return list;
+}
+
+static void cmd_scan(wifi_out_fn out, void *ctx) {
+  int n = 0;
+  net_t *list = scan_sorted(&n, out, ctx);
+  if(!list) return;
+
+  if(!n) out(ctx, "no networks found\r\n");
+  for(int i = 0; i < n; i++) {
     char line[112];
     snprintf(line, sizeof(line), "%-32s %4d dBm  ch %2d  %-14s%s\r\n", list[i].ssid,
 	     (int)list[i].rssi, (int)list[i].channel, mcu_hw_wifi_auth_str(list[i].auth),
@@ -181,7 +197,6 @@ static void cmd_scan(wifi_out_fn out, void *ctx) {
     out(ctx, line);
   }
   vPortFree(list);
-  vPortFree(sc);
 }
 
 // One argument: "in quotes, with \" and \\ for a quote or a backslash", or a bare word. Returns the
@@ -256,6 +271,108 @@ static void cmd_forget(const char *args, wifi_out_fn out, void *ctx) {
   out(ctx, r == INIFILE_WIFI_OK ? "OK\r\n" : save_error(r));
 }
 
+static const char *join_error_text(int err) {
+  switch(err) {
+  case PICO_ERROR_BADAUTH:  return "wrong password";
+  case PICO_ERROR_TIMEOUT:  return "no answer (wrong password, WPA2 only, or out of range)";
+  default:                  return "the join failed";
+  }
+}
+
+// the password of a saved network, or NULL if it is not saved
+static const char *saved_pass(const char *ssid) {
+  int k = saved_index(ssid);
+  return k ? inifile_config_get_str_n("wifi", "pass", k - 1) : NULL;
+}
+
+// Join a network. If that fails, go back to the one we were on (when it is saved, so its password
+// is known). Returns true if the new network was joined. Over WiFi telnet the session of a join to a
+// different network is lost; over Bluetooth it is not.
+static bool join_with_revert(const char *ssid, const char *pass, wifi_out_fn out, void *ctx) {
+  char prev[33] = "";
+  const char *cur = mcu_hw_wifi_ssid();
+  if(cur) { strncpy(prev, cur, sizeof(prev) - 1); prev[sizeof(prev) - 1] = '\0'; }
+
+  char line[128];
+  snprintf(line, sizeof(line), "joining %s...\r\n", ssid);
+  out(ctx, line);
+
+  int err = mcu_hw_wifi_join_quiet(ssid, pass, JOIN_TIMEOUT_MS);
+  if(!err) {
+    cmd_status(out, ctx);
+    return true;
+  }
+
+  snprintf(line, sizeof(line), "ERROR: could not join %s: %s\r\n", ssid, join_error_text(err));
+  out(ctx, line);
+
+  const char *prev_pass = (prev[0] && strcmp(prev, ssid)) ? saved_pass(prev) : NULL;
+  if(prev_pass) {
+    snprintf(line, sizeof(line), "going back to %s...\r\n", prev);
+    out(ctx, line);
+    if(mcu_hw_wifi_join_quiet(prev, prev_pass, JOIN_TIMEOUT_MS)) out(ctx, "ERROR: could not go back either\r\n");
+    else cmd_status(out, ctx);
+  }
+  return false;
+}
+
+// wifi connect ["<ssid>"]: join a saved network, or the strongest saved one in range
+static void cmd_connect(const char *args, wifi_out_fn out, void *ctx) {
+  char ssid[40];
+  if(only_spaces(args)) {
+    int n = 0;
+    net_t *list = scan_sorted(&n, out, ctx);
+    if(!list) return;
+    const char *pick = NULL;
+    for(int i = 0; i < n && !pick; i++)
+      if(saved_pass(list[i].ssid)) pick = list[i].ssid;
+    if(!pick) {
+      vPortFree(list);
+      out(ctx, "ERROR: none of the saved networks is in range\r\n");
+      return;
+    }
+    strncpy(ssid, pick, sizeof(ssid) - 1);
+    ssid[sizeof(ssid) - 1] = '\0';
+    vPortFree(list);
+  } else {
+    const char *p = next_arg(args, ssid, sizeof(ssid));
+    if(!p || !only_spaces(p)) {
+      out(ctx, "usage: wifi connect [\"<ssid>\"]\r\n");
+      return;
+    }
+  }
+
+  const char *pass = saved_pass(ssid);
+  if(!pass) {
+    out(ctx, "ERROR: not a saved network (use wifi join to try a new one)\r\n");
+    return;
+  }
+  if(join_with_revert(ssid, pass, out, ctx)) out(ctx, "OK\r\n");
+}
+
+// wifi join "<ssid>" "<password>": try a new network, and save it only if it joined, so a typo can
+// never replace a working entry
+static void cmd_join(const char *args, wifi_out_fn out, void *ctx) {
+  char ssid[40], pass[72];
+  const char *p = next_arg(args, ssid, sizeof(ssid));
+  p = p ? next_arg(p, pass, sizeof(pass)) : NULL;
+  if(!p || !only_spaces(p)) {
+    out(ctx, "usage: wifi join \"<ssid>\" \"<password>\"\r\n");
+    return;
+  }
+  if(!join_with_revert(ssid, pass, out, ctx)) return;
+
+  const char *old = saved_pass(ssid);
+  if(!old || strcmp(old, pass)) {
+    int r = inifile_wifi_save(ssid, pass);
+    if(r != INIFILE_WIFI_OK) {
+      out(ctx, "NOTE: joined, but not saved: ");
+      out(ctx, save_error(r) + 7);                 // the message without its "ERROR: "
+    }
+  }
+  out(ctx, "OK\r\n");
+}
+
 void wifi_ctl_command(const char *args, wifi_out_fn out, void *ctx) {
   while(*args == ' ') args++;
 
@@ -269,7 +386,9 @@ void wifi_ctl_command(const char *args, wifi_out_fn out, void *ctx) {
   else if(!strncasecmp(args, "scan", 4))        cmd_scan(out, ctx);
   else if(!strncasecmp(args, "add", 3))         cmd_add(args + 3, out, ctx);
   else if(!strncasecmp(args, "forget", 6))      cmd_forget(args + 6, out, ctx);
-  else out(ctx, "usage: wifi [status|list|scan|add \"<ssid>\" \"<password>\"|forget \"<ssid>\"]\r\n");
+  else if(!strncasecmp(args, "connect", 7))     cmd_connect(args + 7, out, ctx);
+  else if(!strncasecmp(args, "join", 4))        cmd_join(args + 4, out, ctx);
+  else out(ctx, "usage: wifi [status|list|scan|add|forget|connect|join]\r\n");
 }
 
 #endif // ENABLE_WIFI

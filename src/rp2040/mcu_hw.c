@@ -1685,6 +1685,29 @@ bool mcu_hw_wifi_connect(char *ssid, char *key) {
   }
   return true;
 }
+
+// Join a network for the command shell (telnet or Bluetooth). The same join as above, but it never
+// writes to the Amiga's serial port, and after a failure the state reads "not connected" because the
+// chip has left the network. Returns 0, or a PICO_ERROR_* code.
+int mcu_hw_wifi_join_quiet(const char *ssid, const char *key, uint32_t timeout_ms) {
+  if(!wifi_available()) return PICO_ERROR_GENERIC;
+
+  wifi_apply_network_config();
+  debugf("WiFi: joining '%s' for the command shell", ssid);
+
+  int err = wifi_join(ssid, key, timeout_ms);
+  if(err) {
+    debugf("WiFi: join failed, error %d", err);
+    cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);     // else the chip keeps retrying in the background
+    network_status &= ~NETWORK_STATUS_UP;
+    wifi_current_ssid[0] = '\0';
+    return err;
+  }
+
+  network_status |= NETWORK_STATUS_UP;
+  strncpy(wifi_current_ssid, ssid, sizeof(wifi_current_ssid) - 1);
+  return 0;
+}
 #endif
 
 #include "lwip/dns.h"
