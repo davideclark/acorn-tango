@@ -8,7 +8,11 @@
 #define ENABLE_PRINTF_HEXDUMP
 
 // BTstack configuration. buffers, sizes, ...
+#ifdef ENABLE_BLE_LINK
+#define HCI_INCOMING_PRE_BUFFER_SIZE 8   // BLE long reads need at least 6, 8 keeps the alignment
+#else
 #define HCI_INCOMING_PRE_BUFFER_SIZE 4
+#endif
 #define HCI_OUTGOING_PRE_BUFFER_SIZE 4
 #define HCI_ACL_CHUNK_SIZE_ALIGNMENT 4
 
@@ -26,4 +30,15 @@
 // We don't give btstack a malloc, so use a fixed-size ATT DB.
 // #define MAX_ATT_DB_SIZE 512
 
+#ifdef ENABLE_BLE_LINK
+// BLE peripheral for the touchscreen (one connection, one bonded peer)
+#define ENABLE_LE_PERIPHERAL
+#define ENABLE_LE_DATA_LENGTH_EXTENSION
+#define MAX_NR_GATT_CLIENTS 1
+#define MAX_NR_SM_LOOKUP_ENTRIES 3
+#define MAX_NR_WHITELIST_ENTRIES 1
+#define MAX_NR_LE_DEVICE_DB_ENTRIES 2
+#define NVM_NUM_DEVICE_DB_ENTRIES 2
+#define MAX_ATT_DB_SIZE 512
+#endif
 #endif // _BTSTACK_CONFIG_H

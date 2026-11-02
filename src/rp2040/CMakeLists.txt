@@ -72,6 +72,7 @@ add_executable(${PROJECT}
 	../main.c
 	mcu_hw.c
 	bluetooth.c
+	ble_link.c
 	../sysctrl.c
 	../hidparser.c
 	../hid.c
@@ -183,6 +184,14 @@ target_link_libraries(${PROJECT} PRIVATE FreeRTOS-Kernel FreeRTOS-Kernel-Heap4)
 target_link_libraries(${PROJECT} PRIVATE hardware_pio hardware_dma hardware_spi hardware_adc)
 target_link_libraries(${PROJECT} PRIVATE pico_cyw43_arch_lwip_sys_freertos)
 target_link_libraries(${PROJECT} PRIVATE pico_btstack_cyw43 pico_btstack_classic)
+# BLE link to the touchscreen. Off by default so the normal build is unchanged:
+#   cmake -DBLE_LINK=ON ...
+option(BLE_LINK "BLE peripheral for the touchscreen" OFF)
+if(BLE_LINK)
+   target_link_libraries(${PROJECT} PRIVATE pico_btstack_ble)
+   target_compile_definitions(${PROJECT} PRIVATE ENABLE_BLE_LINK)
+   pico_btstack_make_gatt_header(${PROJECT} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/ble_profile.gatt ${PICO_SDK_PATH}/lib/btstack/src/ble/gatt-service)
+endif()
 target_link_libraries(${PROJECT} PRIVATE tinyusb_host tinyusb_board u8g2)
 target_link_libraries(${PROJECT} PRIVATE pico_lwip_sntp)
 

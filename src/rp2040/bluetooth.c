@@ -25,6 +25,7 @@
 #include "../bluetooth.h"
 
 #include "btstack_config.h"
+#include "ble_link.h"
 #include <btstack.h>
 
 // #define  ENABLE_BTSTACK_LOGGING
@@ -425,6 +426,9 @@ void bluetooth_init(void) {
   // register for HCI events
   hci_event_callback_registration.callback = &packet_handler;
   hci_add_event_handler(&hci_event_callback_registration);
+
+  // BLE link to the touchscreen (compiled in with ENABLE_BLE_LINK)
+  ble_link_init();
 
   // make discoverable to allow HID device to initiate connection
   gap_discoverable_control(1);
