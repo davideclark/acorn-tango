@@ -1695,6 +1695,15 @@ int mcu_hw_wifi_join_quiet(const char *ssid, const char *key, uint32_t timeout_m
   wifi_apply_network_config();
   debugf("WiFi: joining '%s' for the command shell", ssid);
 
+  // Leave the current network first and wait until the link is really down. wifi_join() polls the
+  // link status and returns as soon as it reads "up": while the old association still stands, a join
+  // with a wrong password (or to another network) would be reported as done at once, and the chip
+  // would only fail a moment later.
+  cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+  for(int i = 0; i < 300 && cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) == CYW43_LINK_UP; i++)
+    vTaskDelay(pdMS_TO_TICKS(10));
+  network_status &= ~NETWORK_STATUS_UP;
+
   int err = wifi_join(ssid, key, timeout_ms);
   if(err) {
     debugf("WiFi: join failed, error %d", err);

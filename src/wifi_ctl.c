@@ -299,8 +299,14 @@ static bool join_with_revert(const char *ssid, const char *pass, wifi_out_fn out
 
   int err = mcu_hw_wifi_join_quiet(ssid, pass, JOIN_TIMEOUT_MS);
   if(!err) {
-    cmd_status(out, ctx);
-    return true;
+    // a second look: a join that fails late (the chip reports BADAUTH after the first "up") must never
+    // be reported as done, and above all never saved
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    if(cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) == CYW43_LINK_UP) {
+      cmd_status(out, ctx);
+      return true;
+    }
+    err = PICO_ERROR_BADAUTH;
   }
 
   snprintf(line, sizeof(line), "ERROR: could not join %s: %s\r\n", ssid, join_error_text(err));
