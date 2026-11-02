@@ -312,8 +312,10 @@ static bool join_with_revert(const char *ssid, const char *pass, wifi_out_fn out
   snprintf(line, sizeof(line), "ERROR: could not join %s: %s\r\n", ssid, join_error_text(err));
   out(ctx, line);
 
-  const char *prev_pass = (prev[0] && strcmp(prev, ssid)) ? saved_pass(prev) : NULL;
-  if(prev_pass) {
+  // Go back to where we were if that network is saved. Not when we only tried the saved login of that
+  // same network (a retry would fail the same way); but a different password for the same name does go back.
+  const char *prev_pass = prev[0] ? saved_pass(prev) : NULL;
+  if(prev_pass && (strcmp(prev, ssid) || strcmp(prev_pass, pass))) {
     snprintf(line, sizeof(line), "going back to %s...\r\n", prev);
     out(ctx, line);
     if(mcu_hw_wifi_join_quiet(prev, prev_pass, JOIN_TIMEOUT_MS)) out(ctx, "ERROR: could not go back either\r\n");
