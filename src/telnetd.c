@@ -30,6 +30,12 @@
 #include "fw_version.h"
 #endif
 
+#ifdef ENABLE_BLE_LINK
+#include "ble_link.h"
+/* "file descriptor" of the BLE session: tn_send() routes it to the GATT link, not a socket */
+#define TN_FD_BLE       (-2)
+#endif
+
 #define TELNET_PORT     23
 #define TEE_BUF_LEN     1024
 #define SHELL_COMMAND_LEN 256
@@ -107,6 +113,10 @@ static bool s_peer_dead;
 static int tn_send(int fd, const void *buf, int len)
 {
     const char *p = buf;
+#ifdef ENABLE_BLE_LINK
+    if (fd == TN_FD_BLE)
+        return ble_link_write(buf, len);
+#endif
     while (len > 0 && !s_peer_dead) {
         int n = lwip_send(fd, p, len, 0);
         if (n <= 0) {
@@ -319,6 +329,12 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
          * point first, so the reconnect after the restart isn't refused */
         tn_puts(fd, "OK, rebooting\r\n");
         vTaskDelay(pdMS_TO_TICKS(100));   /* let the reply go out */
+#ifdef ENABLE_BLE_LINK
+        if (fd == TN_FD_BLE) {
+            ble_link_flush(1000);         /* the reply must reach the radio before we restart */
+            vTaskDelay(pdMS_TO_TICKS(300));
+        } else
+#endif
         lwip_close(fd);
         mcu_hw_reset();
     } else if (!strcasecmp(verb, "help") || !strcmp(verb, "?")) {
@@ -468,6 +484,57 @@ static void session(int fd)
     }
 }
 
+#ifdef ENABLE_BLE_LINK
+/* The BLE session, served from the telnet thread: one shell, so a BLE command and a telnet
+ * command can never interleave on the Amiga, and no second task (and stack) is needed. It runs
+ * in the gaps between accept() checks, and from the start: BLE works with no WiFi at all. */
+static void ble_poll(void)
+{
+    static uint8_t command[SHELL_COMMAND_LEN];
+    static size_t command_length;
+    static uint32_t session_seen;
+    static bool last_was_cr;
+
+    uint32_t now = ble_link_session();
+    if (!now) {
+        session_seen = 0;
+        vTaskDelay(pdMS_TO_TICKS(30));
+        return;
+    }
+    if (now != session_seen) {              /* a new connection: fresh line, banner and prompt */
+        session_seen = now;
+        command_length = 0;
+        last_was_cr = false;
+        tn_puts(TN_FD_BLE, "\r\nMiSTle FPGA Companion monitor\r\n> ");
+    }
+
+    uint8_t in[32];
+    int n = ble_link_read(in, sizeof(in), 30);
+    for (int i = 0; i < n; i++) {
+        uint8_t ch = in[i];
+        if (ch == '\r' || ch == '\n') {
+            if (ch == '\n' && last_was_cr) {      /* the LF of a CRLF pair */
+                last_was_cr = false;
+            } else {
+                last_was_cr = (ch == '\r');
+                pico_execute_command(TN_FD_BLE, command, &command_length);
+            }
+            continue;
+        }
+        last_was_cr = false;
+        if (ch == '\b' || ch == 127) {
+            if (command_length > 0)
+                command_length--;
+        } else if (ch >= 32 && ch < 127 && command_length < sizeof(command) - 3) {
+            command[command_length++] = ch;         /* no echo: the client keeps its own line */
+        }
+    }
+}
+#define BLE_POLL() ble_poll()
+#else
+#define BLE_POLL() ((void)0)
+#endif
+
 static void telnetd_thread(void *arg)
 {
     (void)arg;
@@ -475,12 +542,21 @@ static void telnetd_thread(void *arg)
      * touching the socket API before that wins a race into uninitialized
      * memp pools and corrupts the stack (manifested as boot hangs around
      * DHCP time). netif_default appearing means core init long finished. */
-    while (netif_default == NULL)
+    while (netif_default == NULL) {
+#ifdef ENABLE_BLE_LINK
+        BLE_POLL();                       /* BLE needs no WiFi */
+#else
         vTaskDelay(pdMS_TO_TICKS(200));
+#endif
+    }
 
     int lfd = lwip_socket(AF_INET, SOCK_STREAM, 0);
-    if (lfd < 0)
+    if (lfd < 0) {
+#ifdef ENABLE_BLE_LINK
+        for (;;) BLE_POLL();
+#endif
         return;
+    }
     struct sockaddr_in sa;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;
@@ -488,12 +564,28 @@ static void telnetd_thread(void *arg)
     sa.sin_addr.s_addr = PP_HTONL(INADDR_ANY);
     int one = 1;
     lwip_setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    if (lwip_bind(lfd, (struct sockaddr *)&sa, sizeof(sa)) < 0)
+    if (lwip_bind(lfd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+#ifdef ENABLE_BLE_LINK
+        for (;;) BLE_POLL();
+#endif
         return;
+    }
     lwip_listen(lfd, 1);
     debugf("TELNET: LISTENING ON PORT 23");
 
     for (;;) {
+#ifdef ENABLE_BLE_LINK
+        {   /* wait for a telnet client in short slices, serving the BLE link in between */
+            fd_set rs;
+            FD_ZERO(&rs);
+            FD_SET(lfd, &rs);
+            struct timeval tv = { .tv_sec = 0, .tv_usec = 20 * 1000 };
+            if (lwip_select(lfd + 1, &rs, NULL, NULL, &tv) <= 0) {
+                BLE_POLL();
+                continue;
+            }
+        }
+#endif
         int fd = lwip_accept(lfd, NULL, NULL);
         if (fd < 0) {
             vTaskDelay(pdMS_TO_TICKS(500));
