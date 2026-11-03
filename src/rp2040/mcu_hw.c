@@ -753,6 +753,7 @@ static uint8_t network_status = NETWORK_STATUS_UNINITIALIZED;
 static bool asix_unmount_in_progress = false;
 
 #ifdef ENABLE_PPP_SERVER
+#include "ppp_port.h"
 bool mcu_hw_tcpip_ready(void) {
   return (network_status & NETWORK_STATUS_TCPIP_INIT) != 0;
 }
@@ -854,6 +855,11 @@ static void netif_status_callback(struct netif *netif) {
     }
     
     network_status |=  NETWORK_STATUS_HAS_ADDR;
+#ifdef ENABLE_PPP_SERVER
+    // every new address, also a switch straight from one network to another: a PPP session started on a
+    // network where the peer was not on link must be hooked onto this one
+    ppp_port_network_changed();
+#endif
   } else {
     network_status &= ~NETWORK_STATUS_HAS_ADDR;
     if(!asix_unmount_in_progress)
@@ -1478,24 +1484,13 @@ static void mcu_hw_wifi_init(void) {
 }
 
 static const char *auth_mode_str(int authmode) {
-  static const struct { int mode; char *str; } mode_str[] = {
-    { 0, "OPEN" },
-    { 1, "WEP"  },
-    { 2, "WPA2 PSK"  },
-    { 3, "WPA WPA2 PSK"  },
-    { 4, "WPA PSK"  },
-    { 5, "ENTERPRISE"  },
-    { 6, "WPA3 PSK"  },
-    { 7, "WPA2 WPA3 PSK"  },
-    { -1, "<unknown>" }
-  };
-
-  int i;
-  for(i=0;mode_str[i].mode != -1;i++)
-    if(mode_str[i].mode == authmode)
-      return mode_str[i].str;
-
-  return mode_str[i].str;
+  // The scan result is a set of flags, not a number: 4 = RSN element (WPA2), 2 = WPA element, 1 = privacy
+  // bit (WEP when neither element is there). The old table read it as a number and printed an ordinary
+  // WPA2 network as ENTERPRISE. WPA3 and 802.1X networks also carry the RSN element and show as WPA2.
+  if(authmode & 4) return (authmode & 2) ? "WPA WPA2" : "WPA2";
+  if(authmode & 2) return "WPA";
+  if(authmode & 1) return "WEP";
+  return "OPEN";
 }
 
 // Read-only view of the WiFi state for the 'wifi' shell command (wifi_ctl.c)

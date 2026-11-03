@@ -17,6 +17,10 @@ bool mcu_hw_tcpip_ready(void);
 // start waiting for an incoming PPP session. False if lwIP is not up yet
 bool ppp_port_listen(void);
 
+// a LAN interface got a new address (the Pico joined another WiFi network): re-announce the peer there.
+// May be called from any task or from the netif status callback.
+void ppp_port_network_changed(void);
+
 // ask the session to terminate (returns immediately, see ppp_port_ended)
 void ppp_port_close(void);
 

@@ -341,6 +341,19 @@ static void lan_detach(void) {
   }
 }
 
+// The Pico joined another network (or got a new address): if a session is up, hook the peer onto the
+// interface whose subnet it is on now and tell that network. Without this a session that was
+// started on a network where the peer is not on link (say, a phone hotspot) never became reachable
+// again after returning home, and the Amiga's pings hung. Runs in the tcpip thread.
+static void network_changed_cb(void *arg) {
+  (void)arg;
+  if(peer_up) lan_attach();
+}
+
+void ppp_port_network_changed(void) {
+  tcpip_callback(network_changed_cb, NULL);
+}
+
 // called by lwIP, tcpip thread
 static void ppp_status(ppp_pcb *pcb, int err, void *ctx) {
   (void)ctx;
