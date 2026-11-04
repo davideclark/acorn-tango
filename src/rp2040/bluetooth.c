@@ -28,7 +28,7 @@
 #include "ble_link.h"
 #include <btstack.h>
 
-#define  ENABLE_BTSTACK_LOGGING   // DIAGNOSTIC (2026-11-04): the PS4 controller hangs up after 1-2 s, see docs/ps4-controller-bluetooth-2026-11-04.md
+// #define  ENABLE_BTSTACK_LOGGING
 
 // storage for the HID descriptors of all connected devices together (BTstack's hid_host keeps them here).
 // A PS4 controller's descriptor alone is several hundred bytes: with 300 it was refused (status 0x07,
@@ -492,17 +492,11 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 #ifdef ENABLE_BTSTACK_LOGGING
 static void bt_log_reset(void) { }
 
-// HCI commands and events in full, ACL (L2CAP) packets with their first bytes. The input reports of a
-// game pad (L2CAP payload 0xA1 ..., ~130 a second from a PS4 controller) are only counted, so the
-// rest stays readable and the stack is not held up.
 static void bt_log_packet(uint8_t packet_type, uint8_t in, uint8_t *packet, uint16_t len) {
-  static uint32_t reports;
-  if(packet_type == HCI_ACL_DATA_PACKET && in && len > 8 && packet[8] == 0xA1) { reports++; return; }
-  const char *t = packet_type == HCI_COMMAND_DATA_PACKET ? "CMD" : packet_type == HCI_EVENT_PACKET ? "EVT" :
-                  packet_type == HCI_ACL_DATA_PACKET ? "ACL" : "PKT";
-  printf("HCI %s %s len %u (reports so far %lu):", in ? "<-" : "->", t, len, (unsigned long)reports);
-  for(uint16_t i = 0; i < len && i < 32; i++) printf(" %02x", packet[i]);
-  printf(len > 32 ? " ...\n" : "\n");
+  UNUSED(packet_type);
+  UNUSED(in);
+  UNUSED(packet);
+  UNUSED(len);  
 }
 
 static void bt_log_message(int log_level, const char * format, va_list argptr) {
