@@ -350,7 +350,13 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	      hid_host_disconnect(dev->hid_host_cid);
 	    } else {
 	      menu_notify(MENU_EVENT_BLUETOOTH_CONNECTED);
-	      if(ds4) ds4_set_lightbar(dev->hid_host_cid, 0x00, 0x00, 0x40);   // blue: visible proof it was heard
+	      if(ds4) {
+	        ds4_set_lightbar(dev->hid_host_cid, 0x00, 0x00, 0x40);   // blue: visible proof it was heard
+	        // EXPERIMENT: Linux and the PS4 read the calibration (feature report 0x05 over Bluetooth) right
+	        // after connecting; the controller still hung up after ~2 s with only the light bar
+	        uint8_t st = hid_host_send_get_report(dev->hid_host_cid, HID_REPORT_TYPE_FEATURE, 0x05);
+	        bt_debugf("PS4 controller: calibration (feature 0x05) requested, status 0x%02x", st);
+	      }
 	    }
 
 	  } else {
@@ -360,6 +366,12 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	}
       } break;
 	
+      case HID_SUBEVENT_GET_REPORT_RESPONSE:
+	bt_debugf("feature/get report answered: handshake 0x%02x, %d bytes",
+		  hid_subevent_get_report_response_get_handshake_status(packet),
+		  hid_subevent_get_report_response_get_report_len(packet));
+	break;
+
       case HID_SUBEVENT_REPORT: {
 	struct bt_hid_device_S *dev = get_dev_by_hid_cid(hid_subevent_report_get_hid_cid(packet));
 
