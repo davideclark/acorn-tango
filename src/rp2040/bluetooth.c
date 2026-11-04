@@ -40,6 +40,9 @@
 #endif
 
 #define MAX_BT_HID_DEVICES  2
+// log every input report (a hexdump each): a PS4 controller sends about 130 a second, and printing them
+// all from the Bluetooth stack's thread may hold it up (the controller hung up after about 2.4 s)
+#define BT_REPORT_DEBUG     0
 #define MAX_BT_HID_REPORTS  4  // up to four different resports per device supported
 
 typedef enum {
@@ -53,7 +56,8 @@ static struct bt_hid_device_S {
   bd_addr_t bd_addr;
   uint16_t hid_host_cid;
   hid_state_t state[MAX_BT_HID_REPORTS];
-  hid_report_t rep[MAX_BT_HID_REPORTS];  
+  hid_report_t rep[MAX_BT_HID_REPORTS];
+  bool ds4;                    // a PS4 controller: its full reports (0x11) are read as the basic ones (0x01)  
 } bt_hid_device[MAX_BT_HID_DEVICES];
 
 static btstack_packet_callback_registration_t hci_event_callback_registration;
@@ -157,7 +161,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	for(int i=0;i<MAX_BT_HID_DEVICES;i++) {
 	  if(bt_hid_device[i].dev_state == DEV_UNUSED) {
 	    memcpy(bt_hid_device[i].bd_addr, event_addr, 6);
-	    bt_hid_device[i].dev_state = DEV_DETECTED;
+	    bt_hid_device[i].dev_state = DEV_DETECTED; bt_hid_device[i].ds4 = false;
 
 	    gap_inquiry_stop();
 	    return;
@@ -257,7 +261,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	for(int i=0;i<MAX_BT_HID_DEVICES&&!dev;i++) {
 	  if(bt_hid_device[i].dev_state == DEV_UNUSED) {
 	    dev = &bt_hid_device[i];
-	    dev->dev_state = DEV_DETECTED;
+	    dev->dev_state = DEV_DETECTED; dev->ds4 = false;
 	    dev->hid_host_cid = hid_cid;
 	    hid_subevent_incoming_connection_get_address(packet, dev->bd_addr);
 	  }
@@ -316,6 +320,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	    bt_debugf("hid descriptor (%d):", hid_descriptor_len);
 	    hexdump(hid_descriptor, hid_descriptor_len);
 	    bool ds4 = is_ds4(hid_descriptor, hid_descriptor_len);   // before the parser moves the pointer
+	    dev->ds4 = ds4;
 
 	    // Bluetooth devices have a tendency to report mutliple report types. This happens less often with
 	    // USB devices as these can have multiple interfaces and can expose different capabilities that way.
@@ -361,12 +366,21 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	if(!dev)
 	  bt_debugf("HID_SUBEVENT_REPORT: No matching device entry");
 	else {
-	  bt_debugf("HID_SUBEVENT_REPORT");
-
 	  uint8_t const* data = hid_subevent_report_get_report(packet);
 	  uint16_t len = hid_subevent_report_get_report_len(packet);
-
+#if BT_REPORT_DEBUG
+	  bt_debugf("HID_SUBEVENT_REPORT");
 	  printf("Report "); hexdump(data, len);
+#endif
+
+	  // PS4 controller in full mode (after the 0x11 output report): a1 11 <2 bytes> then the same 9 bytes
+	  // as the basic report a1 01 <9 bytes> that the descriptor describes, so pass those on as a basic report
+	  uint8_t ds4_basic[11];
+	  if(dev->ds4 && len >= 13 && data[0] == 0xa1 && data[1] == 0x11) {
+	    ds4_basic[0] = 0xa1; ds4_basic[1] = 0x01;
+	    memcpy(ds4_basic + 2, data + 4, 9);
+	    data = ds4_basic; len = sizeof(ds4_basic);
+	  }
 	  
 	  if(data[0] == 0xa1) {	   // report type: "input report"
 	    data++; len--;         // skip report type
@@ -383,7 +397,9 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 		// check report id if present
 		if(dev->rep[i].report_id_present && (len-1 == dev->rep[i].report_size)) {
 		  if(data[0] == dev->rep[i].report_id) {
+#if BT_REPORT_DEBUG
 		    bt_debugf("report %d matches id %d", i, dev->rep[i].report_id);
+#endif
 		    hid_parse(&dev->rep[i], &dev->state[i], data, len);
 		  }
 		}
