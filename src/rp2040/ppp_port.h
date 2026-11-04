@@ -27,6 +27,9 @@ void ppp_port_close(void);
 // true once the session has ended since the last ppp_port_listen()
 bool ppp_port_ended(void);
 
+// one line for the shell: is the peer on the companion's network, or translated (NAT)
+void ppp_port_status(char *buf, int size);
+
 // wait (at most ms) until all queued PPP output has been sent to the port
 void ppp_port_flush(int ms);
 

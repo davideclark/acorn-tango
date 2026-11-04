@@ -28,6 +28,9 @@
 #include "wifi_ctl.h"
 #endif
 #include "fw_version.h"
+#if defined(ENABLE_PPP_SERVER)
+#include "ppp_port.h"
+#endif
 #endif
 
 #ifdef ENABLE_BLE_LINK
@@ -315,6 +318,11 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
         snprintf(line, sizeof(line), "wifi networks in config.ini: %d\r\n",
                  inifile_config_num_entries("wifi", "ssid"));
         tn_puts(fd, line);
+#if defined(ENABLE_PPP_SERVER)
+        ppp_port_status(line, sizeof(line) - 2);
+        strcat(line, "\r\n");
+        tn_puts(fd, line);
+#endif
 #if defined(ENABLE_WIFI)
     } else if (!strcasecmp(verb, "wifi")) {
         /* the rest of the line after the word "wifi" */
