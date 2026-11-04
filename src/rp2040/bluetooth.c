@@ -159,6 +159,35 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
       }
       break;
       
+    // why a link ends and how pairing goes: a PS4 controller connected and dropped after about a second
+    case HCI_EVENT_DISCONNECTION_COMPLETE:
+      bt_debugf("link 0x%04x closed, reason 0x%02x",
+		hci_event_disconnection_complete_get_connection_handle(packet),
+		hci_event_disconnection_complete_get_reason(packet));
+      break;
+    case HCI_EVENT_AUTHENTICATION_COMPLETE:
+      bt_debugf("authentication complete, status 0x%02x", hci_event_authentication_complete_get_status(packet));
+      break;
+    case HCI_EVENT_ENCRYPTION_CHANGE:
+      bt_debugf("encryption %s, status 0x%02x", hci_event_encryption_change_get_encryption_enabled(packet) ? "on" : "off",
+		hci_event_encryption_change_get_status(packet));
+      break;
+    case HCI_EVENT_LINK_KEY_REQUEST:
+      bt_debugf("link key requested");
+      break;
+    case HCI_EVENT_LINK_KEY_NOTIFICATION:
+      bt_debugf("link key received (bonded), type %d", packet[24]);   // after the address (6) and the key (16)
+      break;
+    case HCI_EVENT_IO_CAPABILITY_REQUEST:
+      bt_debugf("simple pairing: io capability requested");
+      break;
+    case HCI_EVENT_USER_CONFIRMATION_REQUEST:
+      bt_debugf("simple pairing: confirmation requested");
+      break;
+    case HCI_EVENT_SIMPLE_PAIRING_COMPLETE:
+      bt_debugf("simple pairing complete, status 0x%02x", hci_event_simple_pairing_complete_get_status(packet));
+      break;
+
     case HCI_EVENT_PIN_CODE_REQUEST:
       // inform about pin code request
       bt_debugf("Pin code request - using '123456'");
