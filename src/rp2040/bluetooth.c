@@ -73,6 +73,46 @@ static struct bt_hid_device_S *get_dev_by_hid_cid(uint16_t cid) {
   return NULL;
 }
 
+/* ---- PS4 controller (DualShock 4) ----
+   Over Bluetooth a DS4 starts with short "basic" reports (id 0x01) and hung up after about 2 s (HCI reason
+   0x13) when the host never talked to it. Hosts that support it send output report 0x11 (light bar, rumble).
+   EXPERIMENT (2026-11-04): send one 0x11 that sets the light bar once the descriptor is in. A DS4 is told by
+   its long descriptor declaring report 0x11 (0x85 0x11). Layout as Linux' hid-playstation:
+   0 id 0x11, 1 hw control (0x80 HID | 0x40 CRC32), 2 audio, 3 valid flags (1 motor, 2 light bar, 4 blink),
+   6/7 motors, 8-10 red green blue, 11/12 blink on/off, 74-77 CRC32 (LE) over 0xA2 and bytes 0-73. */
+#define DS4_REPORT_LEN 78
+
+static bool is_ds4(const uint8_t *d, uint16_t len) {
+  if(len < 400) return false;
+  for(uint16_t i = 0; i + 1 < len; i++)
+    if(d[i] == 0x85 && d[i + 1] == 0x11) return true;
+  return false;
+}
+
+static uint32_t crc32_update(uint32_t crc, const uint8_t *p, int n) {
+  while(n--) {
+    crc ^= *p++;
+    for(int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1));
+  }
+  return crc;
+}
+
+static void ds4_set_lightbar(uint16_t cid, uint8_t r, uint8_t g, uint8_t b) {
+  static uint8_t out[DS4_REPORT_LEN - 1];   // hid_host_send_report() sends 0xA2, the id, then this; must outlive the call
+  uint8_t full[DS4_REPORT_LEN] = {0};
+  full[0] = 0x11;
+  full[1] = 0xC0;
+  full[3] = 0x07;
+  full[8] = r; full[9] = g; full[10] = b;
+  const uint8_t hdr = 0xA2;
+  uint32_t crc = crc32_update(0xFFFFFFFFu, &hdr, 1);
+  crc = ~crc32_update(crc, full, DS4_REPORT_LEN - 4);
+  full[74] = crc; full[75] = crc >> 8; full[76] = crc >> 16; full[77] = crc >> 24;
+  memcpy(out, full + 1, sizeof(out));
+  uint8_t status = hid_host_send_report(cid, 0x11, out, sizeof(out));
+  bt_debugf("PS4 controller: light bar report queued, status 0x%02x", status);
+}
+
 static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size){
   UNUSED(channel);
   UNUSED(size);
@@ -275,6 +315,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	    uint16_t hid_descriptor_len = hid_descriptor_storage_get_descriptor_len(dev->hid_host_cid);
 	    bt_debugf("hid descriptor (%d):", hid_descriptor_len);
 	    hexdump(hid_descriptor, hid_descriptor_len);
+	    bool ds4 = is_ds4(hid_descriptor, hid_descriptor_len);   // before the parser moves the pointer
 
 	    // Bluetooth devices have a tendency to report mutliple report types. This happens less often with
 	    // USB devices as these can have multiple interfaces and can expose different capabilities that way.
@@ -302,8 +343,10 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	    if(dev->rep[0].type == REPORT_TYPE_NONE) {	      
 	      // report parsing failed, reject device
 	      hid_host_disconnect(dev->hid_host_cid);
-	    } else		
+	    } else {
 	      menu_notify(MENU_EVENT_BLUETOOTH_CONNECTED);
+	      if(ds4) ds4_set_lightbar(dev->hid_host_cid, 0x00, 0x00, 0x40);   // blue: visible proof it was heard
+	    }
 
 	  } else {
 	    fatal_debugf("Cannot handle input report, HID Descriptor is not available, status 0x%02x", status);
