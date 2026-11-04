@@ -105,7 +105,7 @@ static void ds4_set_lightbar(uint16_t cid, uint8_t r, uint8_t g, uint8_t b) {
   static uint8_t out[DS4_REPORT_LEN - 1];   // hid_host_send_report() sends 0xA2, the id, then this; must outlive the call
   uint8_t full[DS4_REPORT_LEN] = {0};
   full[0] = 0x11;
-  full[1] = 0xC0;
+  full[1] = 0xC4;          // HID | CRC32 | poll interval 4, as Bluepad32 sends it
   full[3] = 0x07;
   full[8] = r; full[9] = g; full[10] = b;
   const uint8_t hdr = 0xA2;
@@ -354,8 +354,11 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	        ds4_set_lightbar(dev->hid_host_cid, 0x00, 0x00, 0x40);   // blue: visible proof it was heard
 	        // EXPERIMENT: Linux and the PS4 read the calibration (feature report 0x05 over Bluetooth) right
 	        // after connecting; the controller still hung up after ~2 s with only the light bar
-	        uint8_t st = hid_host_send_get_report(dev->hid_host_cid, HID_REPORT_TYPE_FEATURE, 0x05);
-	        bt_debugf("PS4 controller: calibration (feature 0x05) requested, status 0x%02x", st);
+	        // now the same set-up as Bluepad32 (known to work with the DS4 on BTstack): the calibration
+	        // feature report 0x02 (it "starts" something when asked during the controller's
+	        // initialisation), then 0xA3 (firmware version) once 0x02 is in. With 0x05 it still hung up.
+	        uint8_t st = hid_host_send_get_report(dev->hid_host_cid, HID_REPORT_TYPE_FEATURE, 0x02);
+	        bt_debugf("PS4 controller: calibration (feature 0x02) requested, status 0x%02x", st);
 	      }
 	    }
 
@@ -366,11 +369,18 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	}
       } break;
 	
-      case HID_SUBEVENT_GET_REPORT_RESPONSE:
-	bt_debugf("feature/get report answered: handshake 0x%02x, %d bytes",
-		  hid_subevent_get_report_response_get_handshake_status(packet),
-		  hid_subevent_get_report_response_get_report_len(packet));
-	break;
+      case HID_SUBEVENT_GET_REPORT_RESPONSE: {
+	const uint8_t *r = hid_subevent_get_report_response_get_report(packet);
+	uint16_t rlen = hid_subevent_get_report_response_get_report_len(packet);
+	bt_debugf("feature/get report answered: handshake 0x%02x, %d bytes, id 0x%02x",
+		  hid_subevent_get_report_response_get_handshake_status(packet), rlen, rlen > 1 ? r[1] : 0);
+	// Bluepad32 asks for the firmware version (0xA3) once the calibration (0x02) is in
+	struct bt_hid_device_S *gdev = get_dev_by_hid_cid(hid_subevent_get_report_response_get_hid_cid(packet));
+	if(gdev && gdev->ds4 && rlen > 1 && r[1] == 0x02) {
+	  uint8_t st = hid_host_send_get_report(gdev->hid_host_cid, HID_REPORT_TYPE_FEATURE, 0xA3);
+	  bt_debugf("PS4 controller: firmware version (feature 0xA3) requested, status 0x%02x", st);
+	}
+      } break;
 
       case HID_SUBEVENT_REPORT: {
 	struct bt_hid_device_S *dev = get_dev_by_hid_cid(hid_subevent_report_get_hid_cid(packet));
