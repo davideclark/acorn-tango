@@ -159,7 +159,13 @@ void sntp_set_system_time(uint32_t sec);
 #define DHCP_DEBUG                  LWIP_DBG_OFF
 #define SNTP_DEBUG                  LWIP_DBG_OFF
 
+// in bytes on this port (sys_arch.c divides by sizeof(StackType_t)): 1024 is only 256 words. mDNS builds
+// its packets with several 256 byte names on the stack and overran it: the Pico hung right after start-up.
+#if defined(PICO_RP2350) && PICO_RP2350
+#define TCPIP_THREAD_STACKSIZE 4096
+#else
 #define TCPIP_THREAD_STACKSIZE 1024
+#endif
 #define DEFAULT_THREAD_STACKSIZE 1024
 #define TCPIP_THREAD_PRIO 4
 #if defined(PICO_RP2350)
