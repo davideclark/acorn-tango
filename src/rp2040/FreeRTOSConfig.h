@@ -87,14 +87,13 @@
 // #define configKERNEL_PROVIDED_STATIC_MEMORY     1
 #define configSUPPORT_STATIC_ALLOCATION         1
 #define configSUPPORT_DYNAMIC_ALLOCATION        1
-// TODO: use more ram on rp2350
-#ifdef ENABLE_BLUETOOTH
-// reserve a little more ram outside freertos for bluetooth
 #if PICO_RP2350
-#define configTOTAL_HEAP_SIZE                   (112*1024)
-#else
+// Pico 2 W: 520 KB of ram, the rest of the firmware (static) takes about 190 KB with the heap taken out:
+// 256 KB leaves about 80 KB for the stacks and the bluetooth stack. Room for NAT, security and bigger buffers.
+#define configTOTAL_HEAP_SIZE                   (256*1024)
+#elif defined(ENABLE_BLUETOOTH)
+// reserve a little more ram outside freertos for bluetooth
 #define configTOTAL_HEAP_SIZE                   (106*1024)
-#endif
 #else
 #define configTOTAL_HEAP_SIZE                   (112*1024)
 #endif
