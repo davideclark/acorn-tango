@@ -838,6 +838,39 @@ static void ntp_setup(struct netif *netif) {
     sntp_setservername(0, SNTP_FALLBACK_SERVER);
 }
 
+#if LWIP_MDNS_RESPONDER
+#include <ctype.h>
+#include "lwip/apps/mdns.h"
+#define MDNS_DEFAULT_NAME "amiga-pico"
+
+// The name to answer to: [NETWORK] HOSTNAME if it is a valid one (letters, digits, '-', at most 63), else the default
+static const char *mdns_name(void) {
+  const char *n = inifile_config_has("network", "hostname") ? inifile_config_get_str("network", "hostname") : NULL;
+  size_t len = n ? strlen(n) : 0;
+  bool ok = len > 0 && len <= 63 && n[0] != '-' && n[len - 1] != '-';
+  for(size_t i = 0; ok && i < len; i++) ok = isalnum((unsigned char)n[i]) || n[i] == '-';
+  return ok ? n : MDNS_DEFAULT_NAME;
+}
+
+// <name>.local on the wifi (or usb ethernet) interface: added when it first gets an address, probed and
+// announced again on every later address, which is also how a change of network shows. Runs in the
+// tcpip thread (netif status callback).
+static void mdns_update(struct netif *netif) {
+  static bool started;
+  static struct netif *added;
+
+  if(netif->name[0] == 'p' && netif->name[1] == 'p') return;    // not on the ppp link to the Amiga
+  if(!started) { mdns_resp_init(); started = true; }
+  if(added == netif) {
+    mdns_resp_restart(netif);
+    debugf("mDNS: %s.local is now %s", mdns_name(), ip4addr_ntoa(netif_ip4_addr(netif)));
+  } else if(!added && mdns_resp_add_netif(netif, mdns_name()) == ERR_OK) {
+    added = netif;
+    debugf("mDNS: answering as %s.local (%s)", mdns_name(), ip4addr_ntoa(netif_ip4_addr(netif)));
+  }
+}
+#endif
+
 // this is actually called by axis _and_ the wifi
 static void netif_status_callback(struct netif *netif) {
   usb_debugf("netif status changed %s", ip4addr_ntoa(netif_ip4_addr(netif)));
@@ -855,6 +888,9 @@ static void netif_status_callback(struct netif *netif) {
     }
     
     network_status |=  NETWORK_STATUS_HAS_ADDR;
+#if LWIP_MDNS_RESPONDER
+    mdns_update(netif);
+#endif
 #ifdef ENABLE_PPP_SERVER
     // every new address, also a switch straight from one network to another: a PPP session started on a
     // network where the peer was not on link must be hooked onto this one

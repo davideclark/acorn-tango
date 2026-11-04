@@ -102,13 +102,26 @@ int ppp_port_ip4_input(struct pbuf *p, struct netif *inp);
 #define LWIP_HOOK_IP4_INPUT(p, inp) ppp_port_ip4_input(p, inp)
 #endif
 
+// mDNS: the companion answers to <hostname>.local (config.ini [NETWORK] HOSTNAME, default amiga-pico) on
+// whatever network it joined, so a PC need not know its address. Pico 2 W only (the Pico W has no ram to spare).
+#if defined(PICO_RP2350) && PICO_RP2350
+#define LWIP_MDNS_RESPONDER         1
+#define LWIP_IGMP                   1     // mDNS is multicast; the cyw43 driver sets its filter through IGMP
+#define LWIP_NUM_NETIF_CLIENT_DATA  1     // mdns keeps its state per netif
+#define MEMP_NUM_UDP_PCB            8     // dhcp, dns, sntp, mdns and room to spare (default 4)
+#define MDNS_RESP_USENETIF_EXTCALLBACK 0  // announced from netif_status_callback() in mcu_hw.c instead
+#define LWIP_MDNS_EXTRA_TIMEOUTS    8
+#else
+#define LWIP_MDNS_EXTRA_TIMEOUTS    0
+#endif
+
 #define LWIP_DHCP_GET_NTP_SRV       1
 #define LWIP_DHCP_MAX_NTP_SERVERS   2
 #define SNTP_SERVER_DNS             1
 void sntp_set_system_time(uint32_t sec);
 #define SNTP_SET_SYSTEM_TIME        sntp_set_system_time
 #define SO_REUSE                    1
-#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 2)
+#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 2 + LWIP_MDNS_EXTRA_TIMEOUTS)
 
 #ifndef NDEBUG
 #define LWIP_DEBUG                  1

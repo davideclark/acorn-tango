@@ -183,6 +183,8 @@ target_link_libraries(${PROJECT} PRIVATE pico_stdlib pico_multicore)
 target_link_libraries(${PROJECT} PRIVATE FreeRTOS-Kernel FreeRTOS-Kernel-Heap4)
 target_link_libraries(${PROJECT} PRIVATE hardware_pio hardware_dma hardware_spi hardware_adc)
 target_link_libraries(${PROJECT} PRIVATE pico_cyw43_arch_lwip_sys_freertos)
+# mDNS (<hostname>.local); only compiled in where lwipopts.h enables LWIP_MDNS_RESPONDER (Pico 2 W)
+target_link_libraries(${PROJECT} PRIVATE pico_lwip_mdns)
 target_link_libraries(${PROJECT} PRIVATE pico_btstack_cyw43 pico_btstack_classic)
 # BLE link to the touchscreen. Off by default so the normal build is unchanged:
 #   cmake -DBLE_LINK=ON ...
