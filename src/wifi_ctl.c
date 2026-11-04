@@ -32,6 +32,7 @@ extern const char *mcu_hw_wifi_auth_str(int authmode);
 extern int mcu_hw_wifi_join_quiet(const char *ssid, const char *key, uint32_t timeout_ms);   // 0 or PICO_ERROR_*
 
 #define JOIN_TIMEOUT_MS 25000
+#define JOIN_TRIES      3       // a join that times out is tried again (phone hotspots), see join_with_revert()
 
 #define SCAN_MAX 16          // networks kept from a scan (the strongest)
 #define SCAN_TIMEOUT_MS 10000
@@ -297,7 +298,15 @@ static bool join_with_revert(const char *ssid, const char *pass, wifi_out_fn out
   snprintf(line, sizeof(line), "joining %s...\r\n", ssid);
   out(ctx, line);
 
+  // A phone hotspot often lets the first join or two time out: try again, saying so. Not after a wrong
+  // password, which would fail the same way.
   int err = mcu_hw_wifi_join_quiet(ssid, pass, JOIN_TIMEOUT_MS);
+  for(int attempt = 2; attempt <= JOIN_TRIES && (err == PICO_ERROR_TIMEOUT || err == PICO_ERROR_CONNECT_FAILED); attempt++) {
+    snprintf(line, sizeof(line), "no answer from %s, trying again (%d of %d)...\r\n", ssid, attempt, JOIN_TRIES);
+    out(ctx, line);
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    err = mcu_hw_wifi_join_quiet(ssid, pass, JOIN_TIMEOUT_MS);
+  }
   if(!err) {
     // a second look: a join that fails late (the chip reports BADAUTH after the first "up") must never
     // be reported as done, and above all never saved
