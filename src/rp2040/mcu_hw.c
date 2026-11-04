@@ -852,6 +852,29 @@ static const char *mdns_name(void) {
   return ok ? n : MDNS_DEFAULT_NAME;
 }
 
+#ifdef ENABLE_WIFI
+#include "pico/cyw43_arch.h"
+// The radio has to pass the mDNS group's frames (01:00:5e:00:00:fb). lwIP sets that through the driver's
+// igmp mac filter, an ioctl to the chip, from the tcpip thread with the core locked: that hung the Pico
+// for good. So the group is joined with the filter function taken off, and the filter is set from a
+// task of its own, which may wait for the chip. Again after every new address (a join may reset it).
+static void mdns_filter_task(void *arg) {
+  (void)arg;
+  static uint8_t mac[6] = {0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb};
+  int r = cyw43_wifi_update_multicast_filter(&cyw43_state, mac, true);
+  debugf("mDNS: multicast filter %s", r ? "could not be set" : "set");
+  vTaskDelete(NULL);
+}
+
+static void mdns_filter(struct netif *netif) {
+  if(netif != &cyw43_state.netif[CYW43_ITF_STA]) return;        // usb ethernet passes multicast as it is
+  if(xTaskCreate(mdns_filter_task, "mdns_filter", 512, NULL, tskIDLE_PRIORITY + 2, NULL) != pdPASS)
+    debugf("mDNS: no task for the multicast filter");
+}
+#else
+static void mdns_filter(struct netif *netif) { (void)netif; }
+#endif
+
 // <name>.local on the wifi (or usb ethernet) interface: added when it first gets an address, probed and
 // announced again on every later address, which is also how a change of network shows. Runs in the
 // tcpip thread (netif status callback).
@@ -863,10 +886,18 @@ static void mdns_update(struct netif *netif) {
   if(!started) { mdns_resp_init(); started = true; }
   if(added == netif) {
     mdns_resp_restart(netif);
+    mdns_filter(netif);
     debugf("mDNS: %s.local is now %s", mdns_name(), ip4addr_ntoa(netif_ip4_addr(netif)));
-  } else if(!added && mdns_resp_add_netif(netif, mdns_name()) == ERR_OK) {
+  } else if(!added) {
+    debugf("mDNS: starting as %s.local (%s)", mdns_name(), ip4addr_ntoa(netif_ip4_addr(netif)));
+    netif_igmp_mac_filter_fn filter = netif->igmp_mac_filter;    // see mdns_filter_task()
+    netif_set_igmp_mac_filter(netif, NULL);
+    err_t err = mdns_resp_add_netif(netif, mdns_name());
+    netif_set_igmp_mac_filter(netif, filter);
+    if(err != ERR_OK) { debugf("mDNS: could not start, error %d", err); return; }
     added = netif;
-    debugf("mDNS: answering as %s.local (%s)", mdns_name(), ip4addr_ntoa(netif_ip4_addr(netif)));
+    mdns_filter(netif);
+    debugf("mDNS: answering");
   }
 }
 #endif
@@ -1693,7 +1724,7 @@ bool mcu_hw_wifi_connect(char *ssid, char *key) {
 
   wifi_apply_network_config();
 
-  debugf("WiFI: connect to %s/%s", ssid, key);
+  debugf("WiFI: connect to %s", ssid);           // never the password: the debug log is mirrored to telnet
   
   if(!(network_status & NETWORK_STATUS_WIFI_AUTO))
     at_wifi_puts("Connecting...");
