@@ -30,7 +30,14 @@
 
 // #define  ENABLE_BTSTACK_LOGGING
 
+// storage for the HID descriptors of all connected devices together (BTstack's hid_host keeps them here).
+// A PS4 controller's descriptor alone is several hundred bytes: with 300 it was refused (status 0x07,
+// memory capacity exceeded) and disconnected. The Pico 2 W has room for two of them.
+#if defined(PICO_RP2350) && PICO_RP2350
+#define MAX_ATTRIBUTE_VALUE_SIZE 2048
+#else
 #define MAX_ATTRIBUTE_VALUE_SIZE 300
+#endif
 
 #define MAX_BT_HID_DEVICES  2
 #define MAX_BT_HID_REPORTS  4  // up to four different resports per device supported
