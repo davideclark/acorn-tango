@@ -546,6 +546,12 @@ void bluetooth_init(void) {
 
   gap_set_local_name("MiSTle FPGA Companion");
 
+  // BTstack 1.8.2+ (8a8b616, used on the Pico 2 W since 2026-11-05) no longer confirms "just works" pairing by
+  // itself (the SDK's older one did): a new PS4 controller stopped at "confirmation requested". Bluepad32 does the
+  // same two settings; the key size one keeps older pads that negotiate 7..15-byte keys from being refused.
+  gap_ssp_set_auto_accept(1);
+  gap_set_required_encryption_key_size(7);
+
   // A minimal SDP server with a Device ID record, as Bluepad32 has. A paired PS4 controller that reconnects
   // (PS button) first opens SDP (PSM 1) on the host: without a server that was refused ("PSM not supported")
   // and the controller hung up. Bluepad32: "required by DualShock 4 and DualSense controllers during reconnection".
