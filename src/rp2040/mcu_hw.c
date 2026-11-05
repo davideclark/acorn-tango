@@ -362,6 +362,14 @@ static void print_utf16(uint16_t* temp_buf, size_t buf_len) {
   usb_debugf("%s", (char*) temp_buf);
 }
 
+static const UsbGamepadMap *find_usb_gamepad_map(uint16_t vid, uint16_t pid, int version_optional);
+
+// the same lookup for Bluetooth devices whose type is known (bluetooth.c: a PS4 controller), so they get the
+// same button layout as over USB
+const UsbGamepadMap *mcu_hw_find_gamepad_map(uint16_t vid, uint16_t pid, int version) {
+  return find_usb_gamepad_map(vid, pid, version);
+}
+
 // Lookup if there is a map for current gamepad
 static const UsbGamepadMap *find_usb_gamepad_map(uint16_t vid,
                                           uint16_t pid,

@@ -86,6 +86,8 @@ static struct bt_hid_device_S *get_dev_by_hid_cid(uint16_t cid) {
    6/7 motors, 8-10 red green blue, 11/12 blink on/off, 74-77 CRC32 (LE) over 0xA2 and bytes 0-73. */
 #define DS4_REPORT_LEN 78
 
+const UsbGamepadMap *mcu_hw_find_gamepad_map(uint16_t vid, uint16_t pid, int version);   // mcu_hw.c
+
 static bool is_ds4(const uint8_t *d, uint16_t len) {
   if(len < 400) return false;
   for(uint16_t i = 0; i + 1 < len; i++)
@@ -351,6 +353,16 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	    } else {
 	      menu_notify(MENU_EVENT_BLUETOOTH_CONNECTED);
 	      if(ds4) {
+	        // Over Bluetooth the type (VID/PID) is not asked for, so no button map was found and the buttons
+	        // came in descriptor order (Square was fire). Use the map the same controller gets over USB.
+	        const UsbGamepadMap *map = mcu_hw_find_gamepad_map(0x054c, 0x09cc, 0x0100);
+	        for(int i = 0; map && i < MAX_BT_HID_REPORTS; i++)
+	          if(dev->rep[i].type == REPORT_TYPE_JOYSTICK) {
+	            dev->rep[i].map = map;
+	            dev->rep[i].map_found = 1;
+	            dev->rep[i].map_checked = 1;
+	            bt_debugf("PS4 controller: using the '%s' button map", map->name);
+	          }
 	        ds4_set_lightbar(dev->hid_host_cid, 0x00, 0x00, 0x40);   // blue: visible proof it was heard
 	        // EXPERIMENT: Linux and the PS4 read the calibration (feature report 0x05 over Bluetooth) right
 	        // after connecting; the controller still hung up after ~2 s with only the light bar
