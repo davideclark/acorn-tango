@@ -127,8 +127,13 @@
 
 #include "../config.h"
    
-// Size of buffer to hold descriptors and other data used for enumeration
+// Size of buffer to hold descriptors and other data used for enumeration. A HID report descriptor larger
+// than this is skipped (the device is then ignored): a PS4 controller's (054c:09cc) is about 500 bytes.
+#if defined(PICO_RP2350) && PICO_RP2350
+#define CFG_TUH_ENUMERATION_BUFSIZE 1024
+#else
 #define CFG_TUH_ENUMERATION_BUFSIZE 312
+#endif
 
 #define CFG_TUH_HUB                 2 // number of supported hubs
 #define CFG_TUH_HID                 MAX_HID_DEVICES // typical keyboard + mouse device can have 3-4 HID interfaces
