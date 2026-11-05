@@ -505,10 +505,14 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 static void bt_log_reset(void) { }
 
 static void bt_log_packet(uint8_t packet_type, uint8_t in, uint8_t *packet, uint16_t len) {
-  UNUSED(packet_type);
-  UNUSED(in);
-  UNUSED(packet);
-  UNUSED(len);  
+  // HCI in full, ACL (L2CAP) with the first bytes; game pad input reports (L2CAP payload 0xA1) only counted
+  static uint32_t reports;
+  if(packet_type == HCI_ACL_DATA_PACKET && in && len > 8 && packet[8] == 0xA1) { reports++; return; }
+  const char *t = packet_type == HCI_COMMAND_DATA_PACKET ? "CMD" : packet_type == HCI_EVENT_PACKET ? "EVT" :
+                  packet_type == HCI_ACL_DATA_PACKET ? "ACL" : "PKT";
+  printf("HCI %s %s len %u (reports so far %lu):", in ? "<-" : "->", t, len, (unsigned long)reports);
+  for(uint16_t i = 0; i < len && i < 32; i++) printf(" %02x", packet[i]);
+  printf(len > 32 ? " ...\n" : "\n");
 }
 
 static void bt_log_message(int log_level, const char * format, va_list argptr) {
@@ -541,6 +545,15 @@ void bluetooth_init(void) {
   l2cap_init();
 
   gap_set_local_name("MiSTle FPGA Companion");
+
+  // A minimal SDP server with a Device ID record, as Bluepad32 has. A paired PS4 controller that reconnects
+  // (PS button) first opens SDP (PSM 1) on the host: without a server that was refused ("PSM not supported")
+  // and the controller hung up. Bluepad32: "required by DualShock 4 and DualSense controllers during reconnection".
+  static uint8_t device_id_sdp_record[100];
+  sdp_init();
+  device_id_create_sdp_record(device_id_sdp_record, 0x10003, DEVICE_ID_VENDOR_ID_SOURCE_BLUETOOTH,
+                              BLUETOOTH_COMPANY_ID_BLUEKITCHEN_GMBH, 1, 1);
+  sdp_register_service(device_id_sdp_record);
 
   // Initialize HID Host
   hid_host_init(hid_descriptor_storage, sizeof(hid_descriptor_storage));
