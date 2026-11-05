@@ -621,7 +621,7 @@ void tuh_hid_umount_cb(uint8_t dev_addr, uint8_t instance) {
 }
 
 // the USB keyboards, mice and pads for the shell's "bt list" (bluetooth.c), one line per HID interface that is
-// a keyboard, mouse or pad: "pad u<n> usb <vid>:<pid> <battery %|-> <charging 0|1> connected <name>"
+// a keyboard, mouse or pad: "pad u<n> usb <vid>:<pid> <battery %|-> <power 0 battery|1 charging|2 full on cable> connected <name>"
 int mcu_hw_usb_pad_list(void (*out)(void *ctx, const char *s), void *ctx) {
   char line[112];
   int n = 0;
@@ -635,7 +635,7 @@ int mcu_hw_usb_pad_list(void (*out)(void *ctx, const char *s), void *ctx) {
       if(m) name = m->name;
     }
     char bat[8] = "-";
-    bool chg = false;
+    int chg = 0;
 #ifdef ENABLE_BLUETOOTH
     if(hid_device[idx].battery_valid) {
       int pct;

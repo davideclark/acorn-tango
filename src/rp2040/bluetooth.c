@@ -616,16 +616,17 @@ void bluetooth_scan(void) {
 
 /* ---- the shell's "bt" command (telnetd.c), also what the touch screens' Controllers page uses ----
    bt [list]            one line per controller, Bluetooth and USB:
-                          pad <id> <bt|usb> <address> <battery %|-> <charging 0|1> <connected|connecting> <name...>
+                          pad <id> <bt|usb> <address> <battery %|-> <power 0 battery|1 charging|2 full on cable> <connected|connecting> <name...>
                         and "scanning" while a search runs
    bt scan              start the same 10 s search as the OSD's Scan Bluetooth
    bt disconnect <id>   drop a Bluetooth connection (a PS4 controller then switches itself off)
    Scan and disconnect run on BTstack's own thread; the list only reads. */
 
-// DS4 status byte -> percent and charging, as Linux' hid-playstation does it
-void bluetooth_ds4_battery(uint8_t raw, int *percent, bool *charging) {
+// DS4 status byte -> percent and power, as Linux' hid-playstation does it: the level is 0-10 (11 = full, only
+// with the cable), 0x10 = cable plugged in. power: 0 on battery, 1 charging, 2 full on the cable.
+void bluetooth_ds4_battery(uint8_t raw, int *percent, int *power) {
   int level = raw & 0x0f;
-  *charging = (raw & 0x10) && level <= 10;
+  *power = !(raw & 0x10) ? 0 : level <= 10 ? 1 : 2;
   *percent = level >= 10 ? 100 : level * 10 + 5;
 }
 
@@ -660,7 +661,7 @@ void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), 
       const struct bt_hid_device_S *d = &bt_hid_device[i];
       if(d->dev_state == DEV_UNUSED) continue;
       char bat[8] = "-";
-      bool chg = false;
+      int chg = 0;
       if(d->ds4 && d->battery_valid) {
         int pct;
         bluetooth_ds4_battery(d->battery_raw, &pct, &chg);
