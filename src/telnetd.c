@@ -31,6 +31,9 @@
 #if defined(ENABLE_PPP_SERVER)
 #include "ppp_port.h"
 #endif
+#if defined(ENABLE_BLUETOOTH)
+#include "bluetooth.h"
+#endif
 #endif
 
 #ifdef ENABLE_BLE_LINK
@@ -332,6 +335,15 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
         args += strlen(verb);
         wifi_ctl_command(args, tn_wifi_out, (void *)(intptr_t)fd);
 #endif
+#if defined(ENABLE_BLUETOOTH) && defined(ENABLE_WIFI)
+    } else if (!strcasecmp(verb, "bt")) {
+        /* controllers: bt [list|scan|disconnect <id>] (bluetooth.c) */
+        const char *args = (const char *)command;
+        while (*args == ' ')
+            args++;
+        args += strlen(verb);
+        bluetooth_command(args, tn_wifi_out, (void *)(intptr_t)fd);
+#endif
     } else if (!strcasecmp(verb, "reboot")) {
         /* same as holding S1 for 2s: mcu_hw_reset() also leaves the access
          * point first, so the reconnect after the restart isn't refused */
@@ -348,7 +360,8 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
     } else if (!strcasecmp(verb, "help") || !strcmp(verb, "?")) {
         tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset [hold|release],\r\n"
                     "          save, set [<option> <value>], version, reboot,\r\n"
-                    "          wifi [status|list|scan|add|forget|connect|join]\r\n");
+                    "          wifi [status|list|scan|add|forget|connect|join],\r\n"
+                    "          bt [list|scan|disconnect <id>]\r\n");
         tn_puts(fd, "  reset = reset the Amiga, reboot = restart the companion\r\n");
         tn_puts(fd, "drives (NanoMig): 0-3 = DF0:-DF3:  4 = DH0:  5 = DH1:\r\n");
     } else {

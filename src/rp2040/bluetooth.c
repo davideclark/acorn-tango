@@ -57,7 +57,10 @@ static struct bt_hid_device_S {
   uint16_t hid_host_cid;
   hid_state_t state[MAX_BT_HID_REPORTS];
   hid_report_t rep[MAX_BT_HID_REPORTS];
-  bool ds4;                    // a PS4 controller: its full reports (0x11) are read as the basic ones (0x01)  
+  bool ds4;                    // a PS4 controller: its full reports (0x11) are read as the basic ones (0x01)
+  bool up;                     // descriptor parsed, reports flowing (for "bt list")
+  bool battery_valid;
+  uint8_t battery_raw;         // DS4 status byte: level 0-10 (11 = full) in the low nibble, 0x10 = cable plugged in  
 } bt_hid_device[MAX_BT_HID_DEVICES];
 
 static btstack_packet_callback_registration_t hci_event_callback_registration;
@@ -85,6 +88,8 @@ static struct bt_hid_device_S *get_dev_by_hid_cid(uint16_t cid) {
    0 id 0x11, 1 hw control (0x80 HID | 0x40 CRC32), 2 audio, 3 valid flags (1 motor, 2 light bar, 4 blink),
    6/7 motors, 8-10 red green blue, 11/12 blink on/off, 74-77 CRC32 (LE) over 0xA2 and bytes 0-73. */
 #define DS4_REPORT_LEN 78
+
+static volatile bool bt_scanning;   // an inquiry runs (bluetooth_scan() to GAP_EVENT_INQUIRY_COMPLETE), for "bt list"
 
 const UsbGamepadMap *mcu_hw_find_gamepad_map(uint16_t vid, uint16_t pid, int version);   // mcu_hw.c
 
@@ -176,6 +181,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
       
     case GAP_EVENT_INQUIRY_COMPLETE:
       bt_debugf("GAP_EVENT_INQUIRY_COMPLETE");
+      bt_scanning = false;
       
       // check if one entry contains a freshly detected device
       for(int i=0;i<MAX_BT_HID_DEVICES;i++) {
@@ -323,6 +329,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	    hexdump(hid_descriptor, hid_descriptor_len);
 	    bool ds4 = is_ds4(hid_descriptor, hid_descriptor_len);   // before the parser moves the pointer
 	    dev->ds4 = ds4;
+	    dev->battery_valid = false;
 
 	    // Bluetooth devices have a tendency to report mutliple report types. This happens less often with
 	    // USB devices as these can have multiple interfaces and can expose different capabilities that way.
@@ -351,6 +358,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	      // report parsing failed, reject device
 	      hid_host_disconnect(dev->hid_host_cid);
 	    } else {
+	      dev->up = true;
 	      menu_notify(MENU_EVENT_BLUETOOTH_CONNECTED);
 	      if(ds4) {
 	        // Over Bluetooth the type (VID/PID) is not asked for, so no button map was found and the buttons
@@ -410,6 +418,12 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	  // PS4 controller in full mode (after the 0x11 output report): a1 11 <2 bytes> then the same 9 bytes
 	  // as the basic report a1 01 <9 bytes> that the descriptor describes, so pass those on as a basic report
 	  uint8_t ds4_basic[11];
+	  // the battery: in the full report the status byte is at 4 + 29 (a1 11, 2 bytes, then the common part as in
+	  // Linux' hid-playstation, whose status[0] is at offset 29)
+	  if(dev->ds4 && len > 33 && data[0] == 0xa1 && data[1] == 0x11) {
+	    dev->battery_raw = data[33];
+	    dev->battery_valid = true;
+	  }
 	  if(dev->ds4 && len >= 13 && data[0] == 0xa1 && data[1] == 0x11) {
 	    ds4_basic[0] = 0xa1; ds4_basic[1] = 0x01;
 	    memcpy(ds4_basic + 2, data + 4, 9);
@@ -483,6 +497,8 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	  // mark the list entry as free/unused
 	  dev->dev_state = DEV_UNUSED;
 	  dev->hid_host_cid = 0;
+	  dev->up = false;
+	  dev->battery_valid = false;
 
 	  menu_notify(MENU_EVENT_BLUETOOTH_DISCONNECTED);
 	}
@@ -594,5 +610,87 @@ void bluetooth_run(void) {
 
 void bluetooth_scan(void) {
   bt_debugf("Starting 10 second inquiry scan..");
-  gap_inquiry_start(10);   // start scanning for 5 seconds  
+  bt_scanning = true;
+  gap_inquiry_start(10);   // start scanning for 5 seconds
+}
+
+/* ---- the shell's "bt" command (telnetd.c), also what the touch screens' Controllers page uses ----
+   bt [list]            one line per controller, Bluetooth and USB:
+                          pad <id> <bt|usb> <address> <battery %|-> <charging 0|1> <connected|connecting> <name...>
+                        and "scanning" while a search runs
+   bt scan              start the same 10 s search as the OSD's Scan Bluetooth
+   bt disconnect <id>   drop a Bluetooth connection (a PS4 controller then switches itself off)
+   Scan and disconnect run on BTstack's own thread; the list only reads. */
+
+// DS4 status byte -> percent and charging, as Linux' hid-playstation does it
+void bluetooth_ds4_battery(uint8_t raw, int *percent, bool *charging) {
+  int level = raw & 0x0f;
+  *charging = (raw & 0x10) && level <= 10;
+  *percent = level >= 10 ? 100 : level * 10 + 5;
+}
+
+static const char *bt_type_name(const struct bt_hid_device_S *d) {
+  if(d->ds4) return "PS4 Controller";
+  switch(d->rep[0].type) {
+  case REPORT_TYPE_KEYBOARD: return "Keyboard";
+  case REPORT_TYPE_MOUSE:    return "Mouse";
+  case REPORT_TYPE_JOYSTICK: return "Gamepad";
+  default:                   return "Bluetooth device";
+  }
+}
+
+static void bt_main_scan(void *ctx) { (void)ctx; if(!bt_scanning) bluetooth_scan(); }
+
+static void bt_main_disconnect(void *ctx) {
+  struct bt_hid_device_S *d = &bt_hid_device[(int)(intptr_t)ctx];
+  if(d->dev_state != DEV_UNUSED && d->hid_host_cid) {
+    bt_debugf("disconnecting %s on request", bd_addr_to_str(d->bd_addr));
+    hid_host_disconnect(d->hid_host_cid);
+  }
+}
+
+void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), void *ctx) {
+  static btstack_context_callback_registration_t scan_reg, disc_reg;
+  char line[112];
+  while(*args == ' ') args++;
+
+  if(!*args || !strncmp(args, "list", 4)) {
+    int n = 0;
+    for(int i = 0; i < MAX_BT_HID_DEVICES; i++) {
+      const struct bt_hid_device_S *d = &bt_hid_device[i];
+      if(d->dev_state == DEV_UNUSED) continue;
+      char bat[8] = "-";
+      bool chg = false;
+      if(d->ds4 && d->battery_valid) {
+        int pct;
+        bluetooth_ds4_battery(d->battery_raw, &pct, &chg);
+        snprintf(bat, sizeof(bat), "%d", pct);
+      }
+      snprintf(line, sizeof(line), "pad b%d bt %s %s %d %s %s\r\n", i, bd_addr_to_str(d->bd_addr), bat, chg,
+               d->up ? "connected" : "connecting", bt_type_name(d));
+      out(ctx, line);
+      n++;
+    }
+    n += mcu_hw_usb_pad_list(out, ctx);
+    if(bt_scanning) out(ctx, "scanning\r\n");
+    if(!n) out(ctx, "no controllers\r\n");
+  } else if(!strncmp(args, "scan", 4)) {
+    scan_reg.callback = bt_main_scan;
+    scan_reg.context = NULL;
+    btstack_run_loop_execute_on_main_thread(&scan_reg);
+    out(ctx, "OK, scanning for 10 s (put the controller in pairing mode)\r\n");
+  } else if(!strncmp(args, "disconnect", 10)) {
+    const char *p = args + 10;
+    while(*p == ' ') p++;
+    int i = (p[0] == 'b' && p[1] >= '0' && p[1] <= '9') ? p[1] - '0' : -1;
+    if(i < 0 || i >= MAX_BT_HID_DEVICES || bt_hid_device[i].dev_state == DEV_UNUSED) {
+      out(ctx, "ERROR: no such Bluetooth controller (use the id from 'bt list', e.g. b0; USB ones are unplugged)\r\n");
+      return;
+    }
+    disc_reg.callback = bt_main_disconnect;
+    disc_reg.context = (void *)(intptr_t)i;
+    btstack_run_loop_execute_on_main_thread(&disc_reg);
+    out(ctx, "OK\r\n");
+  } else
+    out(ctx, "usage: bt [list|scan|disconnect <id>]\r\n");
 }

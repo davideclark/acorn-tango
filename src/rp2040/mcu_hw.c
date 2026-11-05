@@ -192,6 +192,9 @@ static struct {
   uint8_t instance;
   hid_state_t state[MAX_JS_PER_IFACE];
   hid_report_t rep[MAX_JS_PER_IFACE];
+  uint16_t vid, pid, ver;      // for "bt list" (the name from the controller map)
+  bool battery_valid;
+  uint8_t battery_raw;         // a wired PS4 controller's status byte, as over Bluetooth
 } hid_device[MAX_HID_DEVICES];
 
 static struct {
@@ -531,6 +534,10 @@ void tuh_hid_mount_cb(uint8_t dev_addr, uint8_t instance, uint8_t const* desc_re
     if(parse_report_descriptor(desc_report, desc_len, &hid_device[idx].rep[0], &rbytes)) {
       hid_device[idx].dev_addr = dev_addr;
       hid_device[idx].instance = instance;
+      hid_device[idx].vid = desc.device.idVendor;
+      hid_device[idx].pid = desc.device.idProduct;
+      hid_device[idx].ver = desc.device.bcdDevice;
+      hid_device[idx].battery_valid = false;
       if(hid_device[idx].rep[0].type == REPORT_TYPE_JOYSTICK) {
 	// mark all js_index fields as unused
 	for(int i=0;i<MAX_JS_PER_IFACE;i++)
@@ -613,12 +620,48 @@ void tuh_hid_umount_cb(uint8_t dev_addr, uint8_t instance) {
   usb_check_devices();
 }
 
+// the USB keyboards, mice and pads for the shell's "bt list" (bluetooth.c), one line per HID interface that is
+// a keyboard, mouse or pad: "pad u<n> usb <vid>:<pid> <battery %|-> <charging 0|1> connected <name>"
+int mcu_hw_usb_pad_list(void (*out)(void *ctx, const char *s), void *ctx) {
+  char line[112];
+  int n = 0;
+  for(int idx = 0; idx < MAX_HID_DEVICES; idx++) {
+    if(hid_device[idx].dev_addr == 0xff) continue;
+    uint8_t t = hid_device[idx].rep[0].type;
+    if(t != REPORT_TYPE_JOYSTICK && t != REPORT_TYPE_KEYBOARD && t != REPORT_TYPE_MOUSE) continue;
+    const char *name = t == REPORT_TYPE_KEYBOARD ? "Keyboard" : t == REPORT_TYPE_MOUSE ? "Mouse" : "Gamepad";
+    if(t == REPORT_TYPE_JOYSTICK) {
+      const UsbGamepadMap *m = find_usb_gamepad_map(hid_device[idx].vid, hid_device[idx].pid, hid_device[idx].ver);
+      if(m) name = m->name;
+    }
+    char bat[8] = "-";
+    bool chg = false;
+#ifdef ENABLE_BLUETOOTH
+    if(hid_device[idx].battery_valid) {
+      int pct;
+      bluetooth_ds4_battery(hid_device[idx].battery_raw, &pct, &chg);
+      snprintf(bat, sizeof(bat), "%d", pct);
+    }
+#endif
+    snprintf(line, sizeof(line), "pad u%d usb %04x:%04x %s %d connected %s\r\n", idx,
+             hid_device[idx].vid, hid_device[idx].pid, bat, chg, name);
+    out(ctx, line);
+    n++;
+  }
+  return n;
+}
+
 void tuh_hid_report_received_cb(uint8_t dev_addr, uint8_t instance, uint8_t const* report, uint16_t len) {
   //  usb_debugf("[%u] HID Interface%u %p/%d", dev_addr, instance, report, len);
 
   // find matching hid report
   for(int idx=0;idx<MAX_HID_DEVICES;idx++)
     if(hid_device[idx].dev_addr == dev_addr && hid_device[idx].instance == instance) {
+      // a wired PS4 controller: report 0x01, then the common part with the status byte at offset 29
+      if(hid_device[idx].vid == 0x054c && report && len > 30 && report[0] == 0x01) {
+        hid_device[idx].battery_raw = report[30];
+        hid_device[idx].battery_valid = true;
+      }
       const hid_report_t *report_desc = &hid_device[idx].rep[0];
       // if there's no report id at all, then just use the first entry as these are
       // indistinguishable without report id
