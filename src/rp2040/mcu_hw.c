@@ -1832,6 +1832,16 @@ int mcu_hw_wifi_join_quiet(const char *ssid, const char *key, uint32_t timeout_m
     vTaskDelay(pdMS_TO_TICKS(10));
   network_status &= ~NETWORK_STATUS_UP;
 
+  // With DHCP, forget the old network's address: the link status reads "up" as soon as the chip has
+  // joined and the netif has any address, so with the old one still set the join looked done before
+  // the new lease came, and 'wifi status' then reported the old address (seen 2026-11-06: joined
+  // davesoffice "at 172.20.10.11", the hotspot's lease).
+  if(inifile_config_get_int("network", "mode", 1) == 1) {
+    cyw43_arch_lwip_begin();
+    netif_set_addr(&cyw43_state.netif[CYW43_ITF_STA], IP4_ADDR_ANY4, IP4_ADDR_ANY4, IP4_ADDR_ANY4);
+    cyw43_arch_lwip_end();
+  }
+
   int err = wifi_join(ssid, key, timeout_ms);
   if(err) {
     debugf("WiFi: join failed, error %d", err);
