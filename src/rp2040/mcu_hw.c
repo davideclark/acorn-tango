@@ -24,6 +24,9 @@
 #include "../sysctrl.h"
 #include "../inifile.h"
 #include "../at_wifi.h"
+#ifdef ENABLE_WIFI
+#include "../wifi_ctl.h"
+#endif
 #include "../inifile.h"
 #include "../menu.h"
 #include "../gowin.h"
@@ -1017,6 +1020,16 @@ static bool eu_summer_time(time_t utc) {
   return utc >= last_sunday_0100(year, 3) && utc < last_sunday_0100(year, 10);
 }
 
+// local time as SNTP last set it, advanced by the tick count: for the WiFi log ('wifi log')
+static time_t wall_at_sync;
+static TickType_t tick_at_sync;
+static bool wall_known;
+bool mcu_hw_local_time(time_t *t) {
+  if(!wall_known) return false;
+  *t = wall_at_sync + (time_t)((xTaskGetTickCount() - tick_at_sync) / configTICK_RATE_HZ);
+  return true;
+}
+
 void sntp_set_system_time(u32_t sec) {
   debugf("%s(%lu)", __FUNCTION__, sec);
 
@@ -1024,6 +1037,9 @@ void sntp_set_system_time(u32_t sec) {
   // hour of European (and UK) summer time when it applies
   bool dst = inifile_config_get_int("ntp", "dst", 0) == 1 && eu_summer_time(sec);
   time_t ut = sec + 3600 * (inifile_config_get_int("ntp", "timezone", 0) + (dst ? 1 : 0));
+  wall_at_sync = ut;
+  tick_at_sync = xTaskGetTickCount();
+  wall_known = true;
   struct tm* timeinfo = gmtime(&ut);
   timeinfo->tm_isdst = dst;
 
@@ -1537,6 +1553,7 @@ static void mcu_hw_wifi_init(void) {
   
   debugf("WiFi initialised");
   network_status |= (NETWORK_STATUS_TCPIP_INIT | NETWORK_STATUS_WIFI);
+  wifi_ctl_init();     // the WiFi log and the join lock, before any shell command can arrive
 
   sntp_servermode_dhcp(!inifile_config_has("ntp", "ip"));
   
@@ -1578,17 +1595,11 @@ static void mcu_hw_wifi_init(void) {
     debugf("WiFi: configuration is available");
   }
 
-  // connect to wifi immediately if configured through config file
+  // Saved networks in config.ini: the keeper (wifi_ctl.c) joins the strongest one in range, and again
+  // whenever the link drops (it used to be one try at the first saved network, and nothing after a drop)
   if(inifile_config_has("wifi", "ssid") && inifile_config_has("wifi", "pass")) {
     network_status |= NETWORK_STATUS_WIFI_AUTO;
-
-    debugf("Connecting to WiFi '%s'", inifile_config_get_str("wifi", "ssid"));
-
-    if(!mcu_hw_wifi_connect(inifile_config_get_str("wifi", "ssid"),
-			    inifile_config_get_str("wifi", "pass"))) {
-      debugf("failed");      
-      network_status &= ~NETWORK_STATUS_WIFI_AUTO;
-    }
+    wifi_ctl_keeper_start();
   } else
     debugf("No WiFi setup");
 
@@ -1617,7 +1628,8 @@ bool mcu_hw_wifi_present(void) {
   return (network_status & NETWORK_STATUS_WIFI) != 0;
 }
 const char *mcu_hw_wifi_ssid(void) {     // NULL unless connected
-  return ((network_status & NETWORK_STATUS_UP) && wifi_current_ssid[0]) ? wifi_current_ssid : NULL;
+  return ((network_status & NETWORK_STATUS_UP) && wifi_current_ssid[0] &&
+	  cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) == CYW43_LINK_UP) ? wifi_current_ssid : NULL;
 }
 const char *mcu_hw_wifi_auth_str(int authmode) {
   return auth_mode_str(authmode);
@@ -1718,6 +1730,9 @@ static int wifi_join(const char *ssid, const char *key, uint32_t timeout_ms) {
   TickType_t start = xTaskGetTickCount(), fail_since = 0;
   bool failing = false;            // the link status has been negative since fail_since
   for(;;) {
+    // a shell command wants the WiFi while the keeper is joining: give up at once (wifi_ctl.c)
+    if(wifi_ctl_join_abort)
+      return PICO_ERROR_GENERIC;
     // the driver's view of the join, polled every 10 ms
     int status = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
     TickType_t now = xTaskGetTickCount();
@@ -1806,7 +1821,7 @@ int mcu_hw_wifi_join_quiet(const char *ssid, const char *key, uint32_t timeout_m
   if(!wifi_available()) return PICO_ERROR_GENERIC;
 
   wifi_apply_network_config();
-  debugf("WiFi: joining '%s' for the command shell", ssid);
+  debugf("WiFi: joining '%s'", ssid);
 
   // Leave the current network first and wait until the link is really down. wifi_join() polls the
   // link status and returns as soon as it reads "up": while the old association still stands, a join
