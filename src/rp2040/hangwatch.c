@@ -91,6 +91,38 @@ void vApplicationStackOverflowHook(TaskHandle_t t, char *name) {
   for(;;) tight_loop_contents();
 }
 
+/* A hard fault (bad pointer, corrupted stack, ...): the SDK's own handler just stops, silently, and nothing else runs
+ * (the timer above could not report the freeze at 12:48 on 2026-11-07, so interrupts were blocked: most likely this).
+ * Print the stacked registers and the fault status, then stop. Look up pc and lr in the .elf with addr2line. */
+void __attribute__((used)) hangwatch_fault(uint32_t *f, uint32_t exc_return) {
+  volatile uint32_t *scb = (volatile uint32_t *)0xE000ED28;  /* CFSR, HFSR, DFSR, MMFAR, BFAR */
+  char line[220];
+  snprintf(line, sizeof line,
+           "\r\nHANGWATCH: HARD FAULT pc %08lx lr %08lx psr %08lx  r0 %08lx r1 %08lx r2 %08lx r3 %08lx r12 %08lx\r\n"
+           "HANGWATCH: cfsr %08lx hfsr %08lx mmfar %08lx bfar %08lx exc_return %08lx sp %08lx\r\n",
+           (unsigned long)f[6], (unsigned long)f[5], (unsigned long)f[7], (unsigned long)f[0], (unsigned long)f[1],
+           (unsigned long)f[2], (unsigned long)f[3], (unsigned long)f[4], (unsigned long)scb[0], (unsigned long)scb[1],
+           (unsigned long)scb[3], (unsigned long)scb[4], (unsigned long)exc_return, (unsigned long)f);
+  raw(line);
+  TaskHandle_t cur = xTaskGetCurrentTaskHandle();
+  snprintf(line, sizeof line, "HANGWATCH: in task '%s'\r\n", cur ? pcTaskGetName(cur) : "?");
+  raw(line);
+  for(;;) tight_loop_contents();
+}
+
+void __attribute__((naked)) isr_hardfault(void) {
+  __asm volatile(
+      "mov r1, lr        \n"  /* EXC_RETURN: bit 2 says which stack the frame is on */
+      "movs r0, #4       \n"
+      "tst r0, r1        \n"
+      "beq 1f            \n"
+      "mrs r0, psp       \n"
+      "b hangwatch_fault \n"
+      "1:                \n"
+      "mrs r0, msp       \n"
+      "b hangwatch_fault \n");
+}
+
 void vApplicationMallocFailedHook(void) {
   TaskHandle_t cur = xTaskGetCurrentTaskHandle();
   char line[96];
