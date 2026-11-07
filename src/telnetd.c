@@ -150,6 +150,8 @@ static void tn_wifi_out(void *ctx, const char *s)
 #endif
 
 #if defined(PICO_RP2040) || defined(PICO_RP2350)
+SemaphoreHandle_t telnetd_tee_lock_handle(void) { return s_tee_lock; }  /* rp2040/hangwatch.c */
+
 /* the same for the My disks commands (disks.c) */
 static void tn_disks_out(void *ctx, const char *s)
 {

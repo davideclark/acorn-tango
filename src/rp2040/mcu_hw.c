@@ -766,6 +766,8 @@ void mcu_hw_spi_begin() {
   gpio_put(SPI_CSN_PIN, 0);  // Active low
 }
 
+SemaphoreHandle_t mcu_hw_spi_lock_handle(void) { return sem; }  /* hangwatch.c */
+
 void mcu_hw_spi_end() {
   gpio_put(SPI_CSN_PIN, 1);
   xSemaphoreGive(sem);
@@ -1602,6 +1604,11 @@ static void mcu_hw_wifi_init(void) {
     wifi_ctl_keeper_start();
   } else
     debugf("No WiFi setup");
+
+  {
+    extern void hangwatch_start(void);  /* diagnostic: the freezes while playing (2026-11-07) */
+    hangwatch_start();
+  }
 
   //  ntp_setup(NULL);
   

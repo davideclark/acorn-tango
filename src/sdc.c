@@ -1279,6 +1279,8 @@ void sdc_lock(void) {
   xSemaphoreTake(sdc_sem, 0xffffffffUL); // wait forever
 }
 
+SemaphoreHandle_t sdc_lock_handle(void) { return sdc_sem; }  /* rp2040/hangwatch.c */
+
 void sdc_unlock(void) {
   xSemaphoreGive(sdc_sem);
 }
