@@ -20,6 +20,7 @@
 #include "pico/stdio.h"
 #include "pico/stdio/driver.h"
 #include "sdc.h"
+#include "disks.h"
 #include "sysctrl.h"
 #include "mcu_hw.h"
 #include "menu.h"
@@ -143,6 +144,14 @@ static void tn_puts(int fd, const char *s)
 #if (defined(PICO_RP2040) || defined(PICO_RP2350)) && defined(ENABLE_WIFI)
 /* output callback for the 'wifi' command, which does not know about sockets */
 static void tn_wifi_out(void *ctx, const char *s)
+{
+    tn_puts((int)(intptr_t)ctx, s);
+}
+#endif
+
+#if defined(PICO_RP2040) || defined(PICO_RP2350)
+/* the same for the My disks commands (disks.c) */
+static void tn_disks_out(void *ctx, const char *s)
 {
     tn_puts((int)(intptr_t)ctx, s);
 }
@@ -344,6 +353,18 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
         args += strlen(verb);
         bluetooth_command(args, tn_wifi_out, (void *)(intptr_t)fd);
 #endif
+    } else if (!strcasecmp(verb, "ls") || !strcasecmp(verb, "newdisk")) {
+        /* My disks (disks.c): the rest of the line is a folder or a disk name, spaces and all */
+        const char *args = (const char *)command;
+        while (*args == ' ')
+            args++;
+        args += strlen(verb);
+        if (!strcasecmp(verb, "ls"))
+            disks_ls(args, tn_disks_out, (void *)(intptr_t)fd);
+        else
+            disks_new(args, tn_disks_out, (void *)(intptr_t)fd);
+    } else if (!strcasecmp(verb, "drives")) {
+        disks_drives(tn_disks_out, (void *)(intptr_t)fd);
     } else if (!strcasecmp(verb, "reboot")) {
         /* same as holding S1 for 2s: mcu_hw_reset() also leaves the access
          * point first, so the reconnect after the restart isn't refused */
@@ -361,7 +382,8 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
         tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset [hold|release],\r\n"
                     "          save, set [<option> <value>], version, reboot,\r\n"
                     "          wifi [status|list|scan|add|forget|connect|join],\r\n"
-                    "          bt [list|scan|disconnect <id>]\r\n");
+                    "          bt [list|scan|disconnect <id>],\r\n"
+                    "          ls [<folder>], drives, newdisk <name>\r\n");
         tn_puts(fd, "  reset = reset the Amiga, reboot = restart the companion\r\n");
         tn_puts(fd, "drives (NanoMig): 0-3 = DF0:-DF3:  4 = DH0:  5 = DH1:\r\n");
     } else {

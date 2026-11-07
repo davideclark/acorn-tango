@@ -94,6 +94,7 @@ add_executable(${PROJECT}
 	../ftpd.c
 	../telnetd.c
 	../wifi_ctl.c
+	../disks.c
 	../hidkeys.c
 )
 
