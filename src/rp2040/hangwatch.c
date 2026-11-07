@@ -100,14 +100,21 @@ static void beat_task(void *p) {
   nmi_arm();
   eppb_hw->nmi_mask[0] |= 1u << TIMER1_IRQ_0;  /* not enabled in the NVIC: it only ever arrives as the NMI */
   raw("HANGWATCH: watching (NMI)\r\n");
-  extern volatile uint32_t pio_usb_rx_runaway;  /* tools/patches/pio-usb-rx-bound.patch: the cause of the freezes */
-  uint32_t runaway = pio_usb_rx_runaway;
+  /* tools/patches/pio-usb-rx-bound.patch: the causes of the freezes, now cut short */
+  extern volatile uint32_t pio_usb_rx_runaway, pio_usb_tx_stuck;
+  uint32_t runaway = pio_usb_rx_runaway, stuck = pio_usb_tx_stuck;
   for(int n = 0;; n++) {
     beat++;
     if(pio_usb_rx_runaway != runaway && n % 10 == 0) {  /* at most once a second */
       runaway = pio_usb_rx_runaway;
       char line[80];
       snprintf(line, sizeof line, "HANGWATCH: PIO-USB receive ran away (cut short), %lu so far\r\n", (unsigned long)runaway);
+      raw(line);
+    }
+    if(pio_usb_tx_stuck != stuck && n % 10 == 0) {
+      stuck = pio_usb_tx_stuck;
+      char line[80];
+      snprintf(line, sizeof line, "HANGWATCH: PIO-USB send stuck (cut short), %lu so far\r\n", (unsigned long)stuck);
       raw(line);
     }
     vTaskDelay(pdMS_TO_TICKS(100));
