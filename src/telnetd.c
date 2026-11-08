@@ -21,6 +21,7 @@
 #include "pico/stdio/driver.h"
 #include "sdc.h"
 #include "disks.h"
+#include "hid.h"
 #include "sysctrl.h"
 #include "mcu_hw.h"
 #include "menu.h"
@@ -365,6 +366,25 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
             disks_ls(args, tn_disks_out, (void *)(intptr_t)fd);
         else
             disks_new(args, tn_disks_out, (void *)(intptr_t)fd);
+    } else if (!strcasecmp(verb, "key")) {
+        /* the screens' on-screen Amiga keyboard (hid.c): key <usage hex> down|up|tap, key release */
+        unsigned int usage = 0;
+        char act[8] = "";
+        int m = sscanf((char *)command, "%*s %x %7s", &usage, act);
+        if (m == 0 && strstr((char *)command, "release")) {
+            char line[24];
+            snprintf(line, sizeof(line), "OK %d released\r\n", hid_key_release_all());
+            tn_puts(fd, line);
+        } else {
+            int a = !strcasecmp(act, "down") ? HID_KEY_DOWN : !strcasecmp(act, "up") ? HID_KEY_UP
+                    : !strcasecmp(act, "tap") ? HID_KEY_TAP : -1;
+            if (m != 2 || a < 0 || usage > 0xff)
+                tn_puts(fd, "usage: key <usage hex> down|up|tap, key release\r\n");
+            else if (hid_key((uint8_t)usage, a) < 0)
+                tn_puts(fd, "ERROR: not a key\r\n");
+            else
+                tn_puts(fd, "OK\r\n");
+        }
     } else if (!strcasecmp(verb, "drives")) {
         disks_drives(tn_disks_out, (void *)(intptr_t)fd);
     } else if (!strcasecmp(verb, "reboot")) {
@@ -385,7 +405,8 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
                     "          save, set [<option> <value>], version, reboot,\r\n"
                     "          wifi [status|list|scan|add|forget|connect|join],\r\n"
                     "          bt [list|scan|disconnect <id>],\r\n"
-                    "          ls [<folder>], drives, newdisk <name>\r\n");
+                    "          ls [<folder>], drives, newdisk <name>,\r\n"
+                    "          key <usage hex> down|up|tap, key release\r\n");
         tn_puts(fd, "  reset = reset the Amiga, reboot = restart the companion\r\n");
         tn_puts(fd, "drives (NanoMig): 0-3 = DF0:-DF3:  4 = DH0:  5 = DH1:\r\n");
     } else {

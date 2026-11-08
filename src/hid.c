@@ -893,3 +893,45 @@ void hid_handle_event(void) {
   if(osd_is_visible())
     menu_joystick_state(db9 & 0x1f);
 }
+
+/* ------------------------------------------------------------------------------------------------------
+   Keys from the shell (amiga-tango): the screens' on-screen Amiga keyboard sends "key <usage> down|up|tap"
+   with USB HID usage codes, as a USB keyboard would; the core turns them into Amiga keys (amiga_keymap.v:
+   End = Help, Home/PageUp = keypad ( and ), 0xe0-0xe7 the modifiers incl. the Amiga keys as GUI/meta).
+   Held keys are remembered so "key release" can lift them all if a release got lost on the way.
+   ------------------------------------------------------------------------------------------------------ */
+static uint32_t key_held[8];   // one bit per usage code 0-255
+
+static void key_send(uint8_t usage, bool down) {
+  bool mod = usage >= 0xe0 && usage <= 0xe7;
+  uint8_t code = mod ? (uint8_t)(usage - 0xe0) : usage;   // modifiers go by their bit number
+  if(down) kbd_tx_hid_ps2_make(code, mod);
+  else     kbd_tx_hid_ps2_break(code, mod);
+  if(down) key_held[usage >> 5] |=  (1u << (usage & 31));
+  else     key_held[usage >> 5] &= ~(1u << (usage & 31));
+}
+
+int hid_key(uint8_t usage, int action) {
+  if(usage < 0x04 || (usage > 0x65 && (usage < 0xe0 || usage > 0xe7))) return -1;   // not a key the core knows
+  bool held = key_held[usage >> 5] & (1u << (usage & 31));
+  if(action == HID_KEY_DOWN) {
+    if(!held) key_send(usage, true);
+  } else if(action == HID_KEY_UP) {
+    if(held) key_send(usage, false);
+  } else {   // tap
+    if(!held) key_send(usage, true);
+    vTaskDelay(pdMS_TO_TICKS(50));   // the Amiga reads the keyboard far slower than USB sends; give it time to see it
+    key_send(usage, false);
+  }
+  return 0;
+}
+
+int hid_key_release_all(void) {
+  int n = 0;
+  for(int u = 0; u < 256; u++)
+    if(key_held[u >> 5] & (1u << (u & 31))) {
+      key_send((uint8_t)u, false);
+      n++;
+    }
+  return n;
+}

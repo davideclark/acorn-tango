@@ -49,4 +49,11 @@ void hid_handle_event(void);
 uint8_t hid_allocate_joystick(void);
 void hid_release_joystick(uint8_t idx);
 
+// keys from the shell ("key" command): USB HID usage codes, 0xe0-0xe7 = the modifiers; -1 if not a key
+#define HID_KEY_DOWN 0
+#define HID_KEY_UP   1
+#define HID_KEY_TAP  2
+int hid_key(uint8_t usage, int action);
+int hid_key_release_all(void);   // lifts every held key, returns how many
+
 #endif // _HID_H
