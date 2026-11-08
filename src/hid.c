@@ -299,10 +299,10 @@ static int padmouse_step(int raw, int *acc) {
 static void padmouse_task(__attribute__((unused)) void *p) {
   int accx = 0, accy = 0;
   uint8_t sent_btns = 0;
-  TickType_t wake = xTaskGetTickCount();
+
 
   for(;;) {
-    vTaskDelayUntil(&wake, pdMS_TO_TICKS(20));
+    vTaskDelay(pdMS_TO_TICKS(20));   // vTaskDelayUntil is not enabled in this FreeRTOS config
 
     int dx = padmouse_step(padmouse_rx, &accx);
     int dy = padmouse_step(padmouse_ry, &accy);
