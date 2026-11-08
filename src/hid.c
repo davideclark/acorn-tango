@@ -261,8 +261,8 @@ static void joystick_push(uint8_t index, uint8_t joy, uint8_t ax, uint8_t ay, ui
 }
 
 /* ------------------------------------------------------------------------------------------------------
-   Pad as mouse (amiga-tango): the right stick of a mapped gamepad moves the Amiga mouse, R1 is the left
-   and L1 the right mouse button. The core ignores the right stick and the shoulder buttons, so this is
+   Pad as mouse (amiga-tango): the right stick of a mapped gamepad moves the Amiga mouse, L1 is the left
+   and R1 the right mouse button. The core ignores the right stick and the shoulder buttons, so this is
    always on. Pad reports are only passed on when they change (a stick held still sends nothing new), so
    the moves come from a 50 Hz task working on the last stick state. One pad at a time drives the mouse:
    the first that is moved or has a button down, until it is centred with the buttons up again.
@@ -339,7 +339,7 @@ static void padmouse_update(uint8_t js_index, uint8_t rx, uint8_t ry, uint8_t bt
   if(!active) padmouse_owner = PADMOUSE_NONE;
 
   if(!padmouse_task_handle) {
-    usb_debugf("pad mouse: starting (right stick, R1 left button, L1 right button)");
+    usb_debugf("pad mouse: starting (right stick, L1 left button, R1 right button)");
     xTaskCreate(padmouse_task, "padmouse", 256, NULL, tskIDLE_PRIORITY + 2, &padmouse_task_handle);
   }
 }
@@ -797,7 +797,7 @@ void parse_with_sdl_mapping(const hid_report_t *report,
   if (read_button_idx(buffer, report, map->btn_rightstick))
     btn_extra |= 0x80;
 
-  // pad as mouse: right stick, R1 = left button (bit 0), L1 = right button (bit 1)
+  // pad as mouse: right stick, L1 = left button (bit 0), R1 = right button (bit 1)
   if (map->axis_rx >= 0 && map->axis_ry >= 0) {
     uint8_t rx = read_axis_u8(buffer, report, map->axis_rx, false);
     uint8_t ry = read_axis_u8(buffer, report, map->axis_ry, false);
@@ -805,8 +805,8 @@ void parse_with_sdl_mapping(const hid_report_t *report,
       rx = 255 - rx;
     if (map->axis_ry_invert)
       ry = 255 - ry;
-    uint8_t mbtns = (read_button_idx(buffer, report, map->btn_rightshoulder) ? 0x01 : 0) |
-                    (read_button_idx(buffer, report, map->btn_leftshoulder)  ? 0x02 : 0);
+    uint8_t mbtns = (read_button_idx(buffer, report, map->btn_leftshoulder)  ? 0x01 : 0) |
+                    (read_button_idx(buffer, report, map->btn_rightshoulder) ? 0x02 : 0);
     padmouse_update(state->js_index, rx, ry, mbtns);
   }
 
