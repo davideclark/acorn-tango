@@ -56,4 +56,8 @@ void hid_release_joystick(uint8_t idx);
 int hid_key(uint8_t usage, int action);
 int hid_key_release_all(void);   // lifts every held key, returns how many
 
+// the Amiga joystick index (0 = port 2, 1 = port 1) a pad has, claiming a free one if joy shows it in use;
+// NO_JOYSTICK if it has none (yet)
+uint8_t hid_joystick_port(uint8_t js_index, uint8_t joy);
+
 #endif // _HID_H

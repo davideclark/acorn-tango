@@ -24,6 +24,7 @@
 #endif
 
 static void padmouse_release(uint8_t js_index);
+static void port_release(uint8_t js_index);
 
 // keep a map of joysticks to be able to report
 // them individually
@@ -41,6 +42,7 @@ void hid_release_joystick(uint8_t idx) {
   joystick_map &= ~(1<<idx);
   usb_debugf("Releasing joystick %d (map = %02x)", idx, joystick_map);
   padmouse_release(idx);
+  port_release(idx);
 }
 
 void kbd_parse_usage_state(struct hid_kbd_state_S *state, uint8_t modifiers,
@@ -216,6 +218,68 @@ void mouse_parse(const hid_report_t *report, __attribute__((unused)) struct hid_
   mcu_hw_spi_end();
 }
 
+/* ------------------------------------------------------------------------------------------------------
+   Amiga ports by first use (amiga-tango): a pad gets no port until it is used (a button, or the stick/d-pad
+   past the digital threshold, so an idle stick's wobble does not count); the first pad used gets port 2
+   (joystick index 0), the next port 1 (index 1). The press that claims a port is sent at once. When a pad
+   goes, its port is cleared, and a pad in port 1 moves up to port 2 if that was the one freed. Before this,
+   pads had the ports in the order they connected: a wired pad lying idle (USB comes up first) had port 2 and
+   the Bluetooth pad in hand was in the mouse port (2026-11-08).
+   ------------------------------------------------------------------------------------------------------ */
+static volatile uint8_t port_owner[2] = { NO_JOYSTICK, NO_JOYSTICK };
+
+static void port_send(uint8_t port, uint8_t joy, uint8_t ax, uint8_t ay, uint8_t btn_extra) {
+  mcu_hw_spi_begin();
+  mcu_hw_spi_tx_u08(SPI_TARGET_HID);
+  mcu_hw_spi_tx_u08(SPI_HID_JOYSTICK);
+  mcu_hw_spi_tx_u08(port);
+  mcu_hw_spi_tx_u08(joy);
+  mcu_hw_spi_tx_u08(ax);
+  mcu_hw_spi_tx_u08(ay);
+  mcu_hw_spi_tx_u08(btn_extra);
+  mcu_hw_spi_end();
+}
+
+uint8_t hid_joystick_port(uint8_t js_index, uint8_t joy) {
+  uint8_t port = NO_JOYSTICK;
+  bool claimed = false;
+  taskENTER_CRITICAL();
+  for(uint8_t p = 0; p < 2; p++)
+    if(port_owner[p] == js_index) port = p;
+  if(port == NO_JOYSTICK && joy)
+    for(uint8_t p = 0; p < 2; p++)
+      if(port_owner[p] == NO_JOYSTICK) {
+        port_owner[p] = js_index;
+        port = p;
+        claimed = true;
+        break;
+      }
+  taskEXIT_CRITICAL();
+  if(claimed) usb_debugf("joystick %d takes Amiga port %d", js_index, port == 0 ? 2 : 1);
+  return port;
+}
+
+static void port_release(uint8_t js_index) {
+  int freed = -1;
+  bool moved = false;
+  taskENTER_CRITICAL();
+  for(int p = 0; p < 2; p++)
+    if(port_owner[p] == js_index) {
+      port_owner[p] = NO_JOYSTICK;
+      freed = p;
+    }
+  if(freed == 0 && port_owner[1] != NO_JOYSTICK) {   // the one left moves up to the joystick port
+    port_owner[0] = port_owner[1];
+    port_owner[1] = NO_JOYSTICK;
+    moved = true;
+  }
+  taskEXIT_CRITICAL();
+  if(freed < 0) return;
+  usb_debugf("joystick %d leaves Amiga port %d%s", js_index, freed == 0 ? 2 : 1, moved ? ", the other pad moves to port 2" : "");
+  port_send((uint8_t)freed, 0, 0x80, 0x80, 0);   // nothing stays held
+  if(moved) port_send(1, 0, 0x80, 0x80, 0);
+}
+
 static void joystick_push(uint8_t index, uint8_t joy, uint8_t ax, uint8_t ay, uint8_t btn_extra) {
   usb_debugf("JOY%d: D %02x X %02x Y %02x EB %02x", index, joy, ax, ay, btn_extra);
 
@@ -248,15 +312,8 @@ static void joystick_push(uint8_t index, uint8_t joy, uint8_t ax, uint8_t ay, ui
     // if OSD is visible, then process events locally
     menu_joystick_state(joy);
   } else {
-    mcu_hw_spi_begin();
-    mcu_hw_spi_tx_u08(SPI_TARGET_HID);
-    mcu_hw_spi_tx_u08(SPI_HID_JOYSTICK);
-    mcu_hw_spi_tx_u08(index);
-    mcu_hw_spi_tx_u08(joy);
-    mcu_hw_spi_tx_u08(ax);
-    mcu_hw_spi_tx_u08(ay);
-    mcu_hw_spi_tx_u08(btn_extra);
-    mcu_hw_spi_end();
+    uint8_t port = hid_joystick_port(index, joy);   // the Amiga port this pad has, by first use
+    if(port != NO_JOYSTICK) port_send(port, joy, ax, ay, btn_extra);
   }
 }
 

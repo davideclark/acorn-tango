@@ -1308,16 +1308,19 @@ void tuh_xinput_report_received_cb(uint8_t dev_addr, uint8_t instance, xinputh_i
 	      // if OSD is visible, then process events locally
 	      menu_joystick_state(state);
 	    } else {
-	      // otherwise send events into core
+	      // otherwise send events into core, to the Amiga port this pad has by first use (hid.c)
+	      uint8_t port = hid_joystick_port(xbox_state[idx].js_index, state);
+	      if(port != NO_JOYSTICK) {
 	      mcu_hw_spi_begin();
 	      mcu_hw_spi_tx_u08(SPI_TARGET_HID);
 	      mcu_hw_spi_tx_u08(SPI_HID_JOYSTICK);
-	      mcu_hw_spi_tx_u08(xbox_state[idx].js_index);
+	      mcu_hw_spi_tx_u08(port);
 	      mcu_hw_spi_tx_u08(state);
 	      mcu_hw_spi_tx_u08(ax); // gamepad analog X
 	      mcu_hw_spi_tx_u08(ay); // gamepad analog Y
 	      mcu_hw_spi_tx_u08(state_btn_extra); // gamepad extra buttons
 	      mcu_hw_spi_end();
+	      }
 	    }
 	  }
 	}
