@@ -15,6 +15,16 @@
 
 #include "hid2latin1.h"
 
+#ifdef ESP_PLATFORM
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#else
+#include <FreeRTOS.h>
+#include <task.h>
+#endif
+
+static void padmouse_release(uint8_t js_index);
+
 // keep a map of joysticks to be able to report
 // them individually
 static uint8_t joystick_map = 0;
@@ -30,6 +40,7 @@ uint8_t hid_allocate_joystick(void) {
 void hid_release_joystick(uint8_t idx) {
   joystick_map &= ~(1<<idx);
   usb_debugf("Releasing joystick %d (map = %02x)", idx, joystick_map);
+  padmouse_release(idx);
 }
 
 void kbd_parse_usage_state(struct hid_kbd_state_S *state, uint8_t modifiers,
@@ -246,6 +257,90 @@ static void joystick_push(uint8_t index, uint8_t joy, uint8_t ax, uint8_t ay, ui
     mcu_hw_spi_tx_u08(ay);
     mcu_hw_spi_tx_u08(btn_extra);
     mcu_hw_spi_end();
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------------
+   Pad as mouse (amiga-tango): the right stick of a mapped gamepad moves the Amiga mouse, R1 is the left
+   and L1 the right mouse button. The core ignores the right stick and the shoulder buttons, so this is
+   always on. Pad reports are only passed on when they change (a stick held still sends nothing new), so
+   the moves come from a 50 Hz task working on the last stick state. One pad at a time drives the mouse:
+   the first that is moved or has a button down, until it is centred with the buttons up again.
+   ------------------------------------------------------------------------------------------------------ */
+#define PADMOUSE_DEAD   20      // stick dead zone around the centre (DS4 sticks rest within about +-10)
+#define PADMOUSE_DIV  1500      // speed: (deflection - dead zone)^2 / DIV counts per 20 ms, ~7.8 at full tilt
+#define PADMOUSE_NONE 0xff
+
+static volatile uint8_t padmouse_owner = PADMOUSE_NONE;
+static volatile uint8_t padmouse_rx = 0x80, padmouse_ry = 0x80, padmouse_btns = 0;
+static TaskHandle_t padmouse_task_handle = NULL;
+
+static void padmouse_release(uint8_t js_index) {
+  if(padmouse_owner != js_index) return;
+  padmouse_rx = padmouse_ry = 0x80;
+  padmouse_btns = 0;
+  padmouse_owner = PADMOUSE_NONE;
+}
+
+// one axis: stick value (0..255) -> mouse counts this tick, keeping the fraction in 1/256 counts
+static int padmouse_step(int raw, int *acc) {
+  int v = raw - 0x80;
+  int a = (v < 0 ? -v : v) - PADMOUSE_DEAD;
+  if(a <= 0) { *acc = 0; return 0; }
+  int q = a * a * 256 / PADMOUSE_DIV;
+  *acc += (v < 0) ? -q : q;
+  int d = *acc / 256;              // whole counts, the rest stays for the next tick
+  *acc -= d * 256;
+  if(d > 127) d = 127;
+  if(d < -127) d = -127;
+  return d;
+}
+
+static void padmouse_task(__attribute__((unused)) void *p) {
+  int accx = 0, accy = 0;
+  uint8_t sent_btns = 0;
+  TickType_t wake = xTaskGetTickCount();
+
+  for(;;) {
+    vTaskDelayUntil(&wake, pdMS_TO_TICKS(20));
+
+    int dx = padmouse_step(padmouse_rx, &accx);
+    int dy = padmouse_step(padmouse_ry, &accy);
+    uint8_t btns = padmouse_btns;
+    if(!dx && !dy && btns == sent_btns) continue;
+    if(osd_is_visible()) continue;   // the OSD is driven by the pad itself, don't move the mouse behind it
+
+    sent_btns = btns;
+    mcu_hw_spi_begin();
+    mcu_hw_spi_tx_u08(SPI_TARGET_HID);
+    mcu_hw_spi_tx_u08(SPI_HID_MOUSE);
+    mcu_hw_spi_tx_u08(btns);
+    mcu_hw_spi_tx_u08((uint8_t)dx);
+    mcu_hw_spi_tx_u08((uint8_t)dy);
+    mcu_hw_spi_end();
+  }
+}
+
+// called with every report of a mapped gamepad, changed or not
+static void padmouse_update(uint8_t js_index, uint8_t rx, uint8_t ry, uint8_t btns) {
+  bool active = btns ||
+    rx < 0x80 - PADMOUSE_DEAD || rx > 0x80 + PADMOUSE_DEAD ||
+    ry < 0x80 - PADMOUSE_DEAD || ry > 0x80 + PADMOUSE_DEAD;
+
+  if(padmouse_owner == PADMOUSE_NONE) {
+    if(!active) return;
+    padmouse_owner = js_index;
+  } else if(padmouse_owner != js_index)
+    return;
+
+  padmouse_rx = rx;
+  padmouse_ry = ry;
+  padmouse_btns = btns;
+  if(!active) padmouse_owner = PADMOUSE_NONE;
+
+  if(!padmouse_task_handle) {
+    usb_debugf("pad mouse: starting (right stick, R1 left button, L1 right button)");
+    xTaskCreate(padmouse_task, "padmouse", 256, NULL, tskIDLE_PRIORITY + 2, &padmouse_task_handle);
   }
 }
 
@@ -701,6 +796,19 @@ void parse_with_sdl_mapping(const hid_report_t *report,
     btn_extra |= 0x40;
   if (read_button_idx(buffer, report, map->btn_rightstick))
     btn_extra |= 0x80;
+
+  // pad as mouse: right stick, R1 = left button (bit 0), L1 = right button (bit 1)
+  if (map->axis_rx >= 0 && map->axis_ry >= 0) {
+    uint8_t rx = read_axis_u8(buffer, report, map->axis_rx, false);
+    uint8_t ry = read_axis_u8(buffer, report, map->axis_ry, false);
+    if (map->axis_rx_invert)
+      rx = 255 - rx;
+    if (map->axis_ry_invert)
+      ry = 255 - ry;
+    uint8_t mbtns = (read_button_idx(buffer, report, map->btn_rightshoulder) ? 0x01 : 0) |
+                    (read_button_idx(buffer, report, map->btn_leftshoulder)  ? 0x02 : 0);
+    padmouse_update(state->js_index, rx, ry, mbtns);
+  }
 
   if ((joy != state->last_state) ||
       (ax != state->last_state_x) ||
