@@ -11,6 +11,10 @@
 
 void ble_link_init(void);
 
+// The name to advertise (scan response and GAP device name), at most 29 characters, and whether the system has been
+// named (a flag in the advertisement). NULL or "" = "Amiga Tango Pico", unnamed. Any thread; applied on BTstack's.
+void ble_link_set_name(const char *name, bool named);
+
 // 0 while no client has subscribed; otherwise a number that changes with every new connection
 uint32_t ble_link_session(void);
 

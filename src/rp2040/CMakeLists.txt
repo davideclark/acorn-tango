@@ -73,6 +73,7 @@ add_executable(${PROJECT}
 	mcu_hw.c
 	bluetooth.c
 	ble_link.c
+	sysname.c
 	../sysctrl.c
 	../hidparser.c
 	../hid.c

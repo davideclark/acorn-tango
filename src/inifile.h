@@ -50,4 +50,9 @@ enum {
 int inifile_wifi_save(const char *ssid, const char *pass);   // add, or change the password of a saved network
 int inifile_wifi_forget(const char *ssid);
 
+// Set string keys of one section of config.ini (and the in-memory list), e.g. [NETWORK] NAME and HOSTNAME.
+// Same safe rewrite as the WiFi list (config.bak kept); creates config.ini if the card has none.
+// Values 1 to 63 characters, the same characters rule as above; at most 4 keys. Returns INIFILE_WIFI_*.
+int inifile_config_set_strs(const char *section, int count, const char *const *keys, const char *const *values);
+
 #endif // INIFILE_H

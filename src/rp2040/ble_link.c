@@ -6,6 +6,7 @@
 // thread sends one MTU-sized notification at a time as the radio is ready.
 #ifdef ENABLE_BLE_LINK
 
+#include <stdio.h>
 #include <string.h>
 #include "../debug.h"                  // before btstack.h: BTstack has a header with the same include guard
 #include "FreeRTOS.h"
@@ -33,17 +34,57 @@ static bool pump_pending, send_requested;
 
 static btstack_context_callback_registration_t pump_reg, send_reg;
 
-// flags (LE general discoverable, no BR/EDR), then the 128-bit UART service UUID
-static const uint8_t adv_data[] = {
-  2, BLUETOOTH_DATA_TYPE_FLAGS, 0x06,
-  17, BLUETOOTH_DATA_TYPE_COMPLETE_LIST_OF_128_BIT_SERVICE_CLASS_UUIDS,
-  0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0, 0x93, 0xf3, 0xa3, 0xb5, 0x01, 0x00, 0x40, 0x6e,
-};
-// the name goes in the scan response so the UUID fits in the advertisement
-static const uint8_t scan_data[] = {
-  17, BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME,
-  'A','m','i','g','a',' ','T','a','n','g','o',' ','P','i','c','o',
-};
+// The advertisement: flags (LE general discoverable, no BR/EDR), the 128-bit UART service UUID, and our
+// manufacturer data (company 0xFFFF = none/testing, then 'T' for Tango and a flags byte, bit 0 = the system has
+// been named): the screens' first-run page lists unnamed Picos under "new system" without connecting to each.
+// The name goes in the scan response (2 + up to 29 bytes) so the UUID fits in the advertisement. Both are built
+// on BTstack's thread (BTstack keeps the pointers, so they are static) and again after every 'name'.
+#define ADV_FLAG_NAMED 0x01
+#define BLE_NAME_MAX   29
+static const char default_name[] = "Amiga Tango Pico";
+static uint8_t adv_data[3 + 18 + 6];
+static uint8_t scan_data[2 + BLE_NAME_MAX];
+static char live_name[BLE_NAME_MAX + 1] = "Amiga Tango Pico";   // BTstack's thread only
+static char next_name[BLE_NAME_MAX + 1];                          // under lock, from ble_link_set_name()
+static bool next_named, live_named, name_pending;
+static btstack_context_callback_registration_t name_reg;
+
+static void build_adv(void) {
+  static const uint8_t head[] = {
+    2, BLUETOOTH_DATA_TYPE_FLAGS, 0x06,
+    17, BLUETOOTH_DATA_TYPE_COMPLETE_LIST_OF_128_BIT_SERVICE_CLASS_UUIDS,
+    0x9e, 0xca, 0xdc, 0x24, 0x0e, 0xe5, 0xa9, 0xe0, 0x93, 0xf3, 0xa3, 0xb5, 0x01, 0x00, 0x40, 0x6e,
+  };
+  memcpy(adv_data, head, sizeof(head));
+  uint8_t *m = adv_data + sizeof(head);
+  m[0] = 5; m[1] = BLUETOOTH_DATA_TYPE_MANUFACTURER_SPECIFIC_DATA; m[2] = 0xff; m[3] = 0xff; m[4] = 'T';
+  m[5] = live_named ? ADV_FLAG_NAMED : 0;
+  size_t n = strlen(live_name);
+  scan_data[0] = (uint8_t)(1 + n);
+  scan_data[1] = BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME;
+  memcpy(scan_data + 2, live_name, n);
+  gap_advertisements_set_data(sizeof(adv_data), adv_data);
+  gap_scan_response_set_data((uint8_t)(2 + n), scan_data);
+}
+
+static void apply_name(void *ctx) {
+  (void)ctx;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  name_pending = false;
+  memcpy(live_name, next_name, sizeof(live_name));
+  live_named = next_named;
+  xSemaphoreGive(lock);
+  build_adv();
+  bt_debugf("BLE link: advertising as '%s' (%s)", live_name, live_named ? "named" : "unnamed");
+}
+
+// the GAP device name characteristic (DYNAMIC in ble_profile.gatt): the same name as the scan response
+static uint16_t att_read(hci_con_handle_t con, uint16_t handle, uint16_t offset, uint8_t *buffer, uint16_t size) {
+  (void)con;
+  if(handle == ATT_CHARACTERISTIC_GAP_DEVICE_NAME_01_VALUE_HANDLE)
+    return att_read_callback_handle_blob((const uint8_t *)live_name, (uint16_t)strlen(live_name), offset, buffer, size);
+  return 0;
+}
 
 static inline uint16_t used(uint16_t wr, uint16_t rd) { return (uint16_t)(wr - rd); }
 
@@ -137,15 +178,29 @@ void ble_link_init(void) {
   pump_reg.callback = &pump;
 
   sm_init();
-  att_server_init(profile_data, NULL, NULL);
+  att_server_init(profile_data, att_read, NULL);
   nordic_spp_service_server_init(&spp_handler);
 
   bd_addr_t any;
   memset(any, 0, sizeof(any));
   gap_advertisements_set_params(0x0030, 0x0030, 0, 0, any, 0x07, 0x00);   // 30 ms, connectable
-  gap_advertisements_set_data(sizeof(adv_data), (uint8_t *)adv_data);
-  gap_scan_response_set_data(sizeof(scan_data), (uint8_t *)scan_data);
+  build_adv();
   gap_advertisements_enable(1);
+}
+
+void ble_link_set_name(const char *name, bool named) {
+  if(!lock) return;
+  if(!name || !*name) { name = default_name; named = false; }
+  xSemaphoreTake(lock, portMAX_DELAY);
+  snprintf(next_name, sizeof(next_name), "%s", name);
+  next_named = named;
+  bool schedule = !name_pending;
+  name_pending = true;
+  xSemaphoreGive(lock);
+  if(schedule) {                                 // one registration may be queued only once
+    name_reg.callback = &apply_name;
+    btstack_run_loop_execute_on_main_thread(&name_reg);
+  }
 }
 
 // ---- the shell's thread ---------------------------------------------------------------------
@@ -202,4 +257,5 @@ void ble_link_flush(uint32_t timeout_ms) {
 
 #else
 void ble_link_init(void) { }
+void ble_link_set_name(const char *name, bool named) { (void)name; (void)named; }
 #endif

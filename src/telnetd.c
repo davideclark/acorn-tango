@@ -26,6 +26,7 @@
 #include "mcu_hw.h"
 #include "menu.h"
 #include "inifile.h"
+#include "sysname.h"
 #if (defined(PICO_RP2040) || defined(PICO_RP2350)) && defined(ENABLE_WIFI)
 #include "wifi_ctl.h"
 #endif
@@ -385,6 +386,46 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
             else
                 tn_puts(fd, "OK\r\n");
         }
+    } else if (!strcasecmp(verb, "name")) {
+        /* the system's name (sysname.c): 'name' shows it, 'name "Lounge Amiga"' (quotes optional) sets it,
+         * saved in config.ini as [NETWORK] NAME and HOSTNAME (lounge-amiga) and applied to mDNS and
+         * Bluetooth at once. The screens' first-run page sends this. */
+        const char *a = (const char *)command;
+        while (*a == ' ')
+            a++;
+        a += strlen(verb);
+        while (*a == ' ')
+            a++;
+        char want[48];
+        size_t len = strlen(a);
+        while (len && a[len - 1] == ' ')
+            len--;
+        if (len >= 2 && a[0] == '"' && a[len - 1] == '"') {
+            a++;
+            len -= 2;
+        }
+        char line[128];
+        if (!len) {
+            char d[SYSNAME_MAX + 1], h[SYSNAME_HOST_MAX + 1];
+            sysname_get(d, h);
+            snprintf(line, sizeof(line), "name: %s\r\nhost: %s\r\n", d[0] ? d : "(none)", h);
+            tn_puts(fd, line);
+        } else if (len >= sizeof(want)) {
+            tn_puts(fd, "ERROR: name too long\r\n");
+        } else {
+            memcpy(want, a, len);
+            want[len] = '\0';
+            char err[64];
+            if (sysname_set(want, err, sizeof(err)) == 0) {
+                char h[SYSNAME_HOST_MAX + 1];
+                sysname_get(NULL, h);
+                snprintf(line, sizeof(line), "OK host %s\r\n", h);
+                tn_puts(fd, line);
+            } else {
+                snprintf(line, sizeof(line), "ERROR: %s\r\n", err);
+                tn_puts(fd, line);
+            }
+        }
     } else if (!strcasecmp(verb, "drives")) {
         disks_drives(tn_disks_out, (void *)(intptr_t)fd);
     } else if (!strcasecmp(verb, "reboot")) {
@@ -403,6 +444,7 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
     } else if (!strcasecmp(verb, "help") || !strcmp(verb, "?")) {
         tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset [hold|release],\r\n"
                     "          save, set [<option> <value>], version, reboot,\r\n"
+                    "          name [\"<system name>\"],\r\n"
                     "          wifi [status|list|scan|add|forget|connect|join],\r\n"
                     "          bt [list|scan|disconnect <id>],\r\n"
                     "          ls [<folder>], drives, newdisk <name>,\r\n"

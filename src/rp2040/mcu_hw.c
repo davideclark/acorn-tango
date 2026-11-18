@@ -32,6 +32,7 @@
 #include "../gowin.h"
 
 #include "../mcu_hw.h"
+#include "../sysname.h"
 
 #ifdef ENABLE_BLUETOOTH
 #include "../bluetooth.h"
@@ -897,15 +898,14 @@ static void ntp_setup(struct netif *netif) {
 #if LWIP_MDNS_RESPONDER
 #include <ctype.h>
 #include "lwip/apps/mdns.h"
-#define MDNS_DEFAULT_NAME "amiga-pico"
+#include "lwip/tcpip.h"
 
-// The name to answer to: [NETWORK] HOSTNAME if it is a valid one (letters, digits, '-', at most 63), else the default
+
+// The name to answer to: the system's hostname (sysname.c: [NETWORK] HOSTNAME, default amiga-pico). mDNS copies it.
 static const char *mdns_name(void) {
-  const char *n = inifile_config_has("network", "hostname") ? inifile_config_get_str("network", "hostname") : NULL;
-  size_t len = n ? strlen(n) : 0;
-  bool ok = len > 0 && len <= 63 && n[0] != '-' && n[len - 1] != '-';
-  for(size_t i = 0; ok && i < len; i++) ok = isalnum((unsigned char)n[i]) || n[i] == '-';
-  return ok ? n : MDNS_DEFAULT_NAME;
+  static char host[SYSNAME_HOST_MAX + 1];
+  sysname_get(NULL, host);
+  return host;
 }
 
 #ifdef ENABLE_WIFI
@@ -934,9 +934,11 @@ static void mdns_filter(struct netif *netif) { (void)netif; }
 // <name>.local on the wifi (or usb ethernet) interface: added when it first gets an address, probed and
 // announced again on every later address, which is also how a change of network shows. Runs in the
 // tcpip thread (netif status callback).
+static struct netif *mdns_netif;               // the interface mDNS answers on (tcpip thread)
+
 static void mdns_update(struct netif *netif) {
   static bool started;
-  static struct netif *added;
+  struct netif *added = mdns_netif;
 
   if(netif->name[0] == 'p' && netif->name[1] == 'p') return;    // not on the ppp link to the Amiga
   if(!started) { mdns_resp_init(); started = true; }
@@ -951,11 +953,26 @@ static void mdns_update(struct netif *netif) {
     err_t err = mdns_resp_add_netif(netif, mdns_name());
     netif_set_igmp_mac_filter(netif, filter);
     if(err != ERR_OK) { debugf("mDNS: could not start, error %d", err); return; }
-    added = netif;
+    mdns_netif = netif;
     mdns_filter(netif);
     debugf("mDNS: answering");
   }
 }
+
+// after the 'name' command: probe and announce the new name (before mDNS started there is nothing to do: it
+// starts with the new name)
+static void mdns_rename_cb(void *arg) {
+  (void)arg;
+  if(!mdns_netif) return;
+  err_t err = mdns_resp_rename_netif(mdns_netif, mdns_name());
+  debugf("mDNS: renamed to %s.local%s", mdns_name(), err == ERR_OK ? "" : " (failed)");
+}
+
+void mcu_hw_mdns_rename(void) {
+  if(tcpip_callback(mdns_rename_cb, NULL) != ERR_OK) debugf("mDNS: rename not queued");
+}
+#else
+void mcu_hw_mdns_rename(void) { }
 #endif
 
 // this is actually called by axis _and_ the wifi
@@ -1599,6 +1616,9 @@ static void mcu_hw_wifi_init(void) {
     inifile_config_wait();
     debugf("WiFi: configuration is available");
   }
+
+  // the system's name (mDNS and Bluetooth); Bluetooth started before config.ini was read, as "Amiga Tango Pico"
+  sysname_load();
 
   // Saved networks in config.ini: the keeper (wifi_ctl.c) joins the strongest one in range, and again
   // whenever the link drops (it used to be one try at the first saved network, and nothing after a drop)

@@ -423,6 +423,8 @@ static const struct {
   { "NETWORK", "MASK", CONFIG_TYPE_IP, NULL },
   { "NETWORK", "GW", CONFIG_TYPE_IP, NULL },
   { "NETWORK", "DNS", CONFIG_TYPE_IP, NULL },
+  { "NETWORK", "NAME", CONFIG_TYPE_STRING, NULL },      // the system's name, set by the 'name' command
+  { "NETWORK", "HOSTNAME", CONFIG_TYPE_STRING, NULL },  // <hostname>.local (mDNS); was read by mcu_hw.c but never parsed
 
   // wifi settings
   { "WIFI", "SSID", CONFIG_TYPE_STRING, NULL },
@@ -1109,6 +1111,187 @@ int inifile_wifi_forget(const char *ssid) {
   if(r != INIFILE_WIFI_OK) return r;
   config_remove_nth("WIFI", "SSID", k);
   config_remove_nth("WIFI", "PASS", k);
+  return INIFILE_WIFI_OK;
+}
+
+// ------ set single keys of one section (e.g. [NETWORK] NAME / HOSTNAME) -----
+//
+// The same stream-and-swap as the WiFi list: config.ini is copied to config.tmp with the first line of each key
+// replaced (later duplicates dropped), keys the section does not have yet go at its end (before the blank lines
+// that close it), a missing section goes at the end of the file. With no config.ini at all, a new one is made
+// holding just this section. The old file stays as config.bak.
+
+static bool set_line_is_key(const char *l, const char *key) {
+  size_t n = strlen(key);
+  while(*l == ' ' || *l == '\t') l++;
+  if(strncasecmp(l, key, n)) return false;
+  l += n;
+  while(*l == ' ' || *l == '\t') l++;
+  return *l == '=';
+}
+
+static bool set_line_section(const char *l, const char *section, bool *is_it) {
+  while(*l == ' ' || *l == '\t') l++;
+  if(*l != '[') return false;
+  size_t n = strlen(section);
+  *is_it = !strncasecmp(l + 1, section, n) && l[1 + n] == ']';
+  return true;
+}
+
+static bool set_put_missing(FIL *out, int count, const char *const *keys, const char *const *values,
+			    const bool *done, const char *eol) {
+  char buf[96];
+  for(int i = 0; i < count; i++) {
+    if(done[i]) continue;
+    int m = snprintf(buf, sizeof(buf), "%s=%s%s", keys[i], values[i], eol);
+    if(m >= (int)sizeof(buf) || !wifi_put(out, buf, m)) return false;
+  }
+  return true;
+}
+
+#define SET_MAX_KEYS 4
+
+static int set_file_edit(const char *section, int count, const char *const *keys, const char *const *values) {
+  int ret = INIFILE_WIFI_ERR_MEM;
+  FIL *in = pvPortMalloc(sizeof(FIL));
+  FIL *out = pvPortMalloc(sizeof(FIL));
+  char *line = pvPortMalloc(WIFI_LINE_LEN);
+  bool in_open = false, out_open = false, had_ini = false;
+  char p_ini[40], p_tmp[40], p_bak[40], buf[96];
+  bool done[SET_MAX_KEYS] = { false };
+
+  if(!in || !out || !line) goto freemem;
+  snprintf(p_ini, sizeof(p_ini), "%s/%s", CARD_MOUNTPOINT, CONFIG_INI);
+  snprintf(p_tmp, sizeof(p_tmp), "%s/config.tmp", CARD_MOUNTPOINT);
+  snprintf(p_bak, sizeof(p_bak), "%s/config.bak", CARD_MOUNTPOINT);
+
+  sdc_lock();
+  ret = INIFILE_WIFI_ERR_IO;
+  FRESULT fr = f_open(in, p_ini, FA_OPEN_EXISTING | FA_READ);
+  if(fr == FR_OK) { in_open = true; had_ini = true; }
+  else if(fr != FR_NO_FILE) goto unlock;
+  if(f_open(out, p_tmp, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) goto unlock;
+  out_open = true;
+
+  const char *eol = "\r\n";                 // a new file gets DOS line ends, like the cards' own config.ini
+  bool eol_known = false, in_sec = false, saw_sec = false, closed = false, skipping = false;
+  bool at_start = true, last_nl = true;
+  int pending = 0;
+  while(in_open && f_gets(line, WIFI_LINE_LEN, in)) {
+    size_t n = strlen(line);
+    bool blank = false;
+    if(at_start) {
+      skipping = false;
+      if(!eol_known && n && line[n-1] == '\n') {
+	eol = (n >= 2 && line[n-2] == '\r') ? "\r\n" : "\n";
+	eol_known = true;
+      }
+      bool it;
+      if(set_line_section(line, section, &it)) {
+	if(in_sec && !closed) {                        // the end of our section: missing keys go here
+	  if(!set_put_missing(out, count, keys, values, done, eol)) goto unlock;
+	  closed = true;
+	}
+	in_sec = it;
+	if(it) saw_sec = true;
+      } else if(in_sec) {
+	blank = n < WIFI_LINE_LEN - 1 && line[n-1] == '\n';
+	for(size_t i = 0; blank && i < n; i++)
+	  if(!iswhite(line[i])) blank = false;
+	for(int k = 0; k < count; k++)
+	  if(set_line_is_key(line, keys[k])) {
+	    skipping = true;                           // the old line goes ...
+	    if(!done[k]) {                             // ... the first one is replaced, the rest dropped
+	      for(; pending; pending--)
+		if(!wifi_put(out, eol, strlen(eol))) goto unlock;
+	      int m = snprintf(buf, sizeof(buf), "%s=%s%s", keys[k], values[k], eol);
+	      if(m >= (int)sizeof(buf) || !wifi_put(out, buf, m)) goto unlock;
+	      done[k] = true;
+	    }
+	    break;
+	  }
+      }
+    }
+    if(blank && !closed) {
+      pending++;
+    } else if(!skipping) {
+      for(; pending; pending--)
+	if(!wifi_put(out, eol, strlen(eol))) goto unlock;
+      if(!wifi_put(out, line, n)) goto unlock;
+    }
+    at_start = n && line[n-1] == '\n';
+    last_nl = at_start;
+  }
+
+  if(saw_sec && !closed) {                           // our section was the last one
+    if(!last_nl && !wifi_put(out, eol, strlen(eol))) goto unlock;
+    last_nl = true;
+    if(!set_put_missing(out, count, keys, values, done, eol)) goto unlock;
+  } else if(!saw_sec) {                              // no such section: append it
+    if(!last_nl && !wifi_put(out, eol, strlen(eol))) goto unlock;
+    if(had_ini && !wifi_put(out, eol, strlen(eol))) goto unlock;   // a blank line before it
+    int m = snprintf(buf, sizeof(buf), "[%s]%s", section, eol);
+    if(!wifi_put(out, buf, m)) goto unlock;
+    if(!set_put_missing(out, count, keys, values, done, eol)) goto unlock;
+  }
+  for(; pending; pending--)
+    if(!wifi_put(out, eol, strlen(eol))) goto unlock;
+
+  if(in_open) { f_close(in); in_open = false; }
+  if(f_close(out) != FR_OK) { out_open = false; goto unlock; }
+  out_open = false;
+
+  if(had_ini) {
+    f_unlink(p_bak);
+    if(f_rename(p_ini, p_bak) != FR_OK) goto unlock;
+    if(f_rename(p_tmp, p_ini) != FR_OK) { f_rename(p_bak, p_ini); goto unlock; }
+  } else if(f_rename(p_tmp, p_ini) != FR_OK)
+    goto unlock;
+  ret = INIFILE_WIFI_OK;
+
+unlock:
+  if(in_open) f_close(in);
+  if(out_open) f_close(out);
+  if(ret != INIFILE_WIFI_OK) f_unlink(p_tmp);
+  sdc_unlock();
+freemem:
+  vPortFree(line);
+  vPortFree(out);
+  vPortFree(in);
+  return ret;
+}
+
+// the in-memory list: replace the first entry of this name in the section, or add one
+static void config_set_string(const char *section, const char *name, const char *value) {
+  struct config_section_s *sec = NULL;
+  for(struct config_section_s *s = config_sections; s; s = s->next)
+    if(!strcasecmp(s->name, section)) { sec = s; break; }
+  if(!sec) {
+    char marker[24];
+    snprintf(marker, sizeof(marker), "[%s]", section);
+    inifile_config_parse_line(marker);                // creates the section (at the end)
+    for(struct config_section_s *s = config_sections; s; s = s->next)
+      if(!strcasecmp(s->name, section)) sec = s;
+    if(!sec) return;
+  }
+  for(struct config_s *cfg = sec->cfg; cfg; cfg = cfg->next)
+    if(!strcasecmp(cfg->name, name) && cfg->type == CONFIG_TYPE_STRING && cfg->value) {
+      char *old = cfg->value->data.str;
+      cfg->value->data.str = StrDup(value);
+      vPortFree(old);
+      return;
+    }
+  config_add_string(sec, name, value);
+}
+
+int inifile_config_set_strs(const char *section, int count, const char *const *keys, const char *const *values) {
+  if(count < 1 || count > SET_MAX_KEYS || strlen(section) > 20) return INIFILE_WIFI_ERR_BADCHAR;
+  for(int i = 0; i < count; i++)
+    if(!wifi_text_ok(values[i], 1, 63)) return INIFILE_WIFI_ERR_BADCHAR;
+  int r = set_file_edit(section, count, keys, values);
+  if(r != INIFILE_WIFI_OK) return r;
+  for(int i = 0; i < count; i++)
+    config_set_string(section, keys[i], values[i]);
   return INIFILE_WIFI_OK;
 }
 

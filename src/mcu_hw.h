@@ -16,6 +16,7 @@ void mcu_hw_main_loop(void);
 
 void mcu_hw_irq_ack(void);
 void mcu_hw_reset(void);
+void mcu_hw_mdns_rename(void);   // the system name changed (sysname.c): announce it on mDNS
 
 // HW SPI interface
 void mcu_hw_spi_begin(void);
