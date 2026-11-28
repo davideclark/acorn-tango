@@ -14,6 +14,9 @@
  *   padmap clear [<port> [<input>]]
  *   padmap load <section>/<number>         that title's file made live (none: an empty mapping)
  *   padmap save <section>/<number>         the live mapping written as that title's file (empty: file removed)
+ *   padmap show <section>/<number>         that title's file, without making it live ("(live)" if it is the live one)
+ *   padmap set|clear <section>/<number> ...  edit that title's file (the Controls pages); if it is the live title,
+ *                                          the change is live at once ("OK live"), so it can be tried in the game
  * Files: /sd/Launcher/padmaps/<section>-<number>.txt, one "<port>.<input>=<target>" per line.
  * "reset hold" (Play's first step) clears the live mapping: telnetd.c calls padmap_clear_all().
  *
@@ -262,15 +265,38 @@ static FRESULT write_file(const char *path, const mapping_t m) {
   return r;
 }
 
+/* reads a title's file into m (no file: an empty mapping); FR_OK or the error */
+static FRESULT read_file(const char *path, mapping_t m) {
+  static char text[FILE_MAX + 1];       /* the shell runs one command at a time */
+  FIL f;
+  UINT got = 0;
+  sdc_lock();
+  FRESULT r = f_open(&f, path, FA_READ);
+  if(r == FR_OK) {
+    r = f_read(&f, text, FILE_MAX, &got);
+    f_close(&f);
+  }
+  sdc_unlock();
+  if(r == FR_NO_FILE || r == FR_NO_PATH) { got = 0; r = FR_OK; }
+  text[r == FR_OK ? got : 0] = '\0';
+  parse_file(text, m, menu_bit());
+  return r;
+}
+
+/* writes m as a title's file, or removes the file when m is empty */
+static FRESULT store_file(const char *path, const mapping_t m) {
+  if(count(m)) return write_file(path, m);
+  sdc_lock();
+  FRESULT r = f_unlink(path);
+  sdc_unlock();
+  return (r == FR_NO_FILE || r == FR_NO_PATH) ? FR_OK : r;
+}
+
 /* ---- the shell command ---------------------------------------------------------------------------------- */
 
-static void show(padmap_out_fn out, void *ctx) {
+static void print_mapping(const char *head, const mapping_t m, padmap_out_fn out, void *ctx) {
   char line[48], tg[8];
-  pm_lock();
-  mapping_t m;
-  memcpy(m, live, sizeof(m));
-  snprintf(line, sizeof(line), "padmap: %s\r\n", live_title[0] ? live_title : (count(m) ? "(not saved)" : "none"));
-  pm_unlock();
+  snprintf(line, sizeof(line), "padmap: %s\r\n", head);
   out(ctx, line);
   int n = 0;
   for(int p = 0; p < PADMAP_PORTS; p++)
@@ -286,24 +312,61 @@ static void show(padmap_out_fn out, void *ctx) {
 }
 
 static const char *usage =
-  "usage: padmap [set <port> <input> <key hex|up|down|left|right|fire|fire2> | clear [<port> [<input>]] |\r\n"
-  "              load <section>/<number> | save <section>/<number>]\r\n"
+  "usage: padmap [show <title> | set [<title>] <port> <input> <key hex|up|down|left|right|fire|fire2> |\r\n"
+  "              clear [<title>] [<port> [<input>]] | load <title> | save <title>]\r\n"
+  "  title <section>/<number> (e.g. games/17): its file; without one, the live mapping\r\n"
   "  ports 1|2; inputs up down left right cross circle square triangle l1 r1 l2 r2 l3 r3 share\r\n";
 
-void padmap_command(const char *args, padmap_out_fn out, void *ctx) {
-  char verb[8] = "", a1[24] = "", a2[16] = "", a3[16] = "";
-  int n = sscanf(args, "%7s %23s %15s %15s", verb, a1, a2, a3);
-  char line[160];
+static void bad_title(padmap_out_fn out, void *ctx) {
+  out(ctx, "ERROR: title must be <section>/<number>, e.g. games/17\r\n");
+}
 
-  if(n < 1) { show(out, ctx); return; }
+static void file_error(const char *what, const char *path, FRESULT r, padmap_out_fn out, void *ctx) {
+  char line[160];
+  snprintf(line, sizeof(line), "ERROR: cannot %s %s (%d)\r\n", what, path, (int)r);
+  out(ctx, line);
+}
+
+void padmap_command(const char *args, padmap_out_fn out, void *ctx) {
+  char verb[8] = "", w[4][24] = { "", "", "", "" };
+  int n = sscanf(args, "%7s %23s %23s %23s %23s", verb, w[0], w[1], w[2], w[3]);
+  char line[160], path[96];
+
+  if(n < 1) {
+    mapping_t m;
+    char head[sizeof(live_title)];
+    pm_lock();
+    memcpy(m, live, sizeof(m));
+    snprintf(head, sizeof(head), "%s", live_title[0] ? live_title : (count(m) ? "(not saved)" : "none"));
+    pm_unlock();
+    print_mapping(head, m, out, ctx);
+    return;
+  }
+
+  if(!strcasecmp(verb, "show")) {
+    if(n != 2 || !title_path(w[0], path, sizeof(path))) { bad_title(out, ctx); return; }
+    mapping_t m;
+    FRESULT r = read_file(path, m);
+    if(r != FR_OK) { file_error("read", path, r, out, ctx); return; }
+    pm_lock();
+    bool is_live = !strcmp(live_title, w[0]);
+    pm_unlock();
+    snprintf(line, sizeof(line), "%s%s", w[0], is_live ? " (live)" : "");
+    print_mapping(line, m, out, ctx);
+    return;
+  }
 
   if(!strcasecmp(verb, "set") || !strcasecmp(verb, "clear")) {
     bool set = !strcasecmp(verb, "set");
-    int port = n >= 2 ? atoi(a1) : 0, k = -1;
+    const char *title = strchr(w[0], '/') ? w[0] : NULL;   /* "games/17 2 cross 2c": that title's file */
+    char (*a)[24] = title ? w + 1 : w;
+    int na = n - 1 - (title ? 1 : 0);
+    int port = na >= 1 ? atoi(a[0]) : 0, k = -1;
     target_t t = { KIND_NONE, 0 };
-    if((set && n != 4) || (n >= 2 && port != 1 && port != 2)) { out(ctx, usage); return; }
-    if(n >= 3 && (k = input_index(a2)) < 0) {
-      snprintf(line, sizeof(line), "ERROR: no input '%s'\r\n", a2);
+    if(title && !title_path(title, path, sizeof(path))) { bad_title(out, ctx); return; }
+    if((set && na != 3) || (!set && na > 2) || (na >= 1 && port != 1 && port != 2)) { out(ctx, usage); return; }
+    if(na >= 2 && (k = input_index(a[1])) < 0) {
+      snprintf(line, sizeof(line), "ERROR: no input '%s'\r\n", a[1]);
       out(ctx, line);
       return;
     }
@@ -312,80 +375,63 @@ void padmap_command(const char *args, padmap_out_fn out, void *ctx) {
       out(ctx, line);
       return;
     }
-    if(set && !parse_target(a3, &t)) {
-      snprintf(line, sizeof(line), "ERROR: '%s' is not a key or joystick action\r\n", a3);
+    if(set && !parse_target(a[2], &t)) {
+      snprintf(line, sizeof(line), "ERROR: '%s' is not a key or joystick action\r\n", a[2]);
       out(ctx, line);
       return;
     }
-    pm_lock();
-    release_all_locked();                  /* nothing stays held under a mapping that changed */
+    mapping_t m;
+    if(title) {
+      FRESULT r = read_file(path, m);
+      if(r != FR_OK) { file_error("read", path, r, out, ctx); return; }
+    } else {
+      pm_lock();
+      memcpy(m, live, sizeof(m));
+      pm_unlock();
+    }
     for(int p = 0; p < PADMAP_PORTS; p++)
       for(int i = 0; i < NINPUTS; i++)
-        if((n < 2 || p == (port == 2 ? 0 : 1)) && (k < 0 || i == k)) live[p][i] = set ? t : (target_t){ KIND_NONE, 0 };
-    live_title[0] = '\0';                  /* edited: no longer exactly the file */
+        if((na < 1 || p == (port == 2 ? 0 : 1)) && (k < 0 || i == k)) m[p][i] = set ? t : (target_t){ KIND_NONE, 0 };
+    if(title) {
+      FRESULT r = store_file(path, m);
+      if(r != FR_OK) { file_error("write", path, r, out, ctx); return; }
+    }
+    pm_lock();
+    bool apply = !title || !strcmp(live_title, title);    /* the running game's file: try it at once */
+    if(apply) {
+      release_all_locked();                                /* nothing stays held under a mapping that changed */
+      memcpy(live, m, sizeof(live));
+      if(!title) live_title[0] = '\0';                     /* edited by hand: no longer exactly the file */
+    }
     pm_unlock();
-    out(ctx, "OK\r\n");
+    out(ctx, title && apply ? "OK live\r\n" : "OK\r\n");
     return;
   }
 
   if(!strcasecmp(verb, "load") || !strcasecmp(verb, "save")) {
-    char path[96];
-    if(n != 2 || !title_path(a1, path, sizeof(path))) {
-      out(ctx, "ERROR: title must be <section>/<number>, e.g. games/17\r\n");
-      return;
-    }
+    if(n != 2 || !title_path(w[0], path, sizeof(path))) { bad_title(out, ctx); return; }
+    mapping_t m;
     if(!strcasecmp(verb, "load")) {
-      static char text[FILE_MAX + 1];       /* the shell runs one command at a time */
-      mapping_t m;
-      FIL f;
-      UINT got = 0;
-      sdc_lock();
-      FRESULT r = f_open(&f, path, FA_READ);
-      if(r == FR_OK) {
-        r = f_read(&f, text, FILE_MAX, &got);
-        f_close(&f);
-      }
-      sdc_unlock();
-      if(r == FR_NO_FILE || r == FR_NO_PATH) got = 0;
-      else if(r != FR_OK) {
-        snprintf(line, sizeof(line), "ERROR: cannot read %s (%d)\r\n", path, (int)r);
-        out(ctx, line);
-        return;
-      }
-      text[got] = '\0';
-      parse_file(text, m, menu_bit());
+      FRESULT r = read_file(path, m);
+      if(r != FR_OK) { file_error("read", path, r, out, ctx); return; }
       pm_lock();
       release_all_locked();
       memcpy(live, m, sizeof(live));
-      snprintf(live_title, sizeof(live_title), "%s", a1);
+      snprintf(live_title, sizeof(live_title), "%s", w[0]);
       pm_unlock();
       snprintf(line, sizeof(line), "OK %d mapped\r\n", count(m));
-      out(ctx, line);
     } else {
-      mapping_t m;
       pm_lock();
       memcpy(m, live, sizeof(m));
       pm_unlock();
-      FRESULT r;
-      if(count(m)) {
-        r = write_file(path, m);
-      } else {
-        sdc_lock();
-        r = f_unlink(path);
-        sdc_unlock();
-        if(r == FR_NO_FILE || r == FR_NO_PATH) r = FR_OK;
-      }
-      if(r != FR_OK) {
-        snprintf(line, sizeof(line), "ERROR: cannot write %s (%d)\r\n", path, (int)r);
-        out(ctx, line);
-        return;
-      }
+      FRESULT r = store_file(path, m);
+      if(r != FR_OK) { file_error("write", path, r, out, ctx); return; }
       pm_lock();
-      snprintf(live_title, sizeof(live_title), "%s", a1);
+      snprintf(live_title, sizeof(live_title), "%s", w[0]);
       pm_unlock();
       snprintf(line, sizeof(line), count(m) ? "OK %d saved\r\n" : "OK removed\r\n", count(m));
-      out(ctx, line);
     }
+    out(ctx, line);
     return;
   }
 
