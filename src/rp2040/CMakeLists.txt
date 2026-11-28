@@ -96,6 +96,7 @@ add_executable(${PROJECT}
 	../telnetd.c
 	../wifi_ctl.c
 	../disks.c
+	../padmap.c
 	hangwatch.c
 	../hidkeys.c
 )

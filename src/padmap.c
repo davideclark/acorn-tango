@@ -1,0 +1,393 @@
+/* Pad buttons mapped to Amiga keys or joystick actions, per game and per Amiga port (amiga-tango).
+ * Design: docs/pad-key-mapping-design-2026-11-28.md in the main repo.
+ *
+ * A pad's report reaches hid.c's joystick_push() as joy (bits 0-3 right/left/down/up, 4-7 A/B/X/Y =
+ * PS4 Cross/Circle/Square/Triangle) and btn_extra (L1 R1 Share Options L2 R2 L3 R3). Before it goes to
+ * the Amiga port the pad has, padmap_apply() looks at that port's half of the live mapping: a mapped input
+ * sends its key (down and up, through hid_key() as the shell's "key" command does) or adds its joystick
+ * action to joy, and is taken out of what goes to the port, so a mapped Cross no longer fires.
+ *
+ * Shell (telnet and Bluetooth), titles named by section and their fixed card entry number (web/esp32-ids.json,
+ * the screens' .idx id), e.g. games/17:
+ *   padmap                                 the live mapping: "padmap: <title>|none", "2.cross=2c" lines, "OK <n>"
+ *   padmap set <port> <input> <target>     port 1|2; target a USB usage code in hex, or up down left right fire fire2
+ *   padmap clear [<port> [<input>]]
+ *   padmap load <section>/<number>         that title's file made live (none: an empty mapping)
+ *   padmap save <section>/<number>         the live mapping written as that title's file (empty: file removed)
+ * Files: /sd/Launcher/padmaps/<section>-<number>.txt, one "<port>.<input>=<target>" per line.
+ * "reset hold" (Play's first step) clears the live mapping: telnetd.c calls padmap_clear_all().
+ *
+ * Not mappable: the button [MENU] GAMEPAD_TRIGGER names (Options here: it opens the OSD), the right stick
+ * (the pad mouse), the PS button and the touchpad. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "FreeRTOS.h"
+#include "semphr.h"
+#include "task.h"
+
+#include "hid.h"
+#include "inifile.h"
+#include "padmap.h"
+#include "sdc.h"
+
+#define PADMAP_DIR    CARD_MOUNTPOINT "/Launcher/padmaps"
+#define MAX_PADS      8                 /* hid.c's joystick_map is 8 bits */
+#define FILE_MAX      1024              /* 30 lines of at most 20 characters fit easily */
+
+/* the inputs, as bits of joy | btn_extra << 8 */
+static const struct { const char *name; uint16_t bit; } inputs[] = {
+  { "up", 0x0008 }, { "down", 0x0004 }, { "left", 0x0002 }, { "right", 0x0001 },
+  { "cross", 0x0010 }, { "circle", 0x0020 }, { "square", 0x0040 }, { "triangle", 0x0080 },
+  { "l1", 0x0100 }, { "r1", 0x0200 }, { "share", 0x0400 },
+  { "l2", 0x1000 }, { "r2", 0x2000 }, { "l3", 0x4000 }, { "r3", 0x8000 },
+};
+#define NINPUTS ((int)(sizeof(inputs) / sizeof(inputs[0])))
+
+/* joystick actions: bits of joy */
+static const struct { const char *name; uint8_t bit; } actions[] = {
+  { "up", 0x08 }, { "down", 0x04 }, { "left", 0x02 }, { "right", 0x01 }, { "fire", 0x10 }, { "fire2", 0x20 },
+};
+#define NACTIONS ((int)(sizeof(actions) / sizeof(actions[0])))
+
+enum { KIND_NONE = 0, KIND_KEY, KIND_JOY };
+typedef struct { uint8_t kind, val; } target_t;
+typedef target_t mapping_t[PADMAP_PORTS][NINPUTS];
+
+static mapping_t live;
+static char live_title[24] = "";          /* "games/17", or "" when the mapping was set by hand or is empty */
+static uint8_t held[MAX_PADS][NINPUTS];   /* the key each pad holds down for an input (0 = none) */
+static uint8_t last_port[MAX_PADS] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+static SemaphoreHandle_t lock;
+
+static void pm_lock(void) {
+  if(!lock) {
+    taskENTER_CRITICAL();
+    if(!lock) lock = xSemaphoreCreateMutex();
+    taskEXIT_CRITICAL();
+  }
+  xSemaphoreTake(lock, portMAX_DELAY);
+}
+static void pm_unlock(void) { xSemaphoreGive(lock); }
+
+static bool key_ok(unsigned v) { return (v >= 0x04 && v <= 0x65) || (v >= 0xe0 && v <= 0xe7); }
+
+/* the bit of the button [MENU] GAMEPAD_TRIGGER names (as joystick_push() reads it), 0 if none */
+static uint16_t menu_bit(void) {
+  if(!inifile_config_has("menu", "gamepad_trigger")) return 0;
+  int b = inifile_config_get_int("menu", "gamepad_trigger", 0);
+  if(b >= 0 && b < 4) return (uint16_t)(0x10 << b);
+  if(b >= 4 && b < 12) return (uint16_t)(0x100 << (b - 4));
+  return 0;
+}
+
+static int input_index(const char *name) {
+  for(int i = 0; i < NINPUTS; i++)
+    if(!strcasecmp(name, inputs[i].name)) return i;
+  return -1;
+}
+
+/* "2c" or "up" -> a target; false if neither */
+static bool parse_target(const char *s, target_t *t) {
+  for(int i = 0; i < NACTIONS; i++)
+    if(!strcasecmp(s, actions[i].name)) { t->kind = KIND_JOY; t->val = actions[i].bit; return true; }
+  char *end;
+  unsigned long v = strtoul(s, &end, 16);
+  if(!*s || *end || !key_ok((unsigned)v)) return false;
+  t->kind = KIND_KEY;
+  t->val = (uint8_t)v;
+  return true;
+}
+
+static void target_text(const target_t *t, char *buf, size_t n) {
+  if(t->kind == KIND_JOY) {
+    for(int i = 0; i < NACTIONS; i++)
+      if(actions[i].bit == t->val) { snprintf(buf, n, "%s", actions[i].name); return; }
+  }
+  snprintf(buf, n, "%02x", t->val);
+}
+
+/* lifts the keys one pad holds; call with the lock held */
+static void release_pad_locked(uint8_t pad) {
+  for(int k = 0; k < NINPUTS; k++)
+    if(held[pad][k]) {
+      hid_key(held[pad][k], HID_KEY_UP);
+      held[pad][k] = 0;
+    }
+}
+
+static void release_all_locked(void) {
+  for(uint8_t p = 0; p < MAX_PADS; p++) release_pad_locked(p);
+}
+
+void padmap_pad_release(uint8_t js_index) {
+  if(js_index >= MAX_PADS) return;
+  pm_lock();
+  release_pad_locked(js_index);
+  last_port[js_index] = 0xff;
+  pm_unlock();
+}
+
+void padmap_clear_all(void) {
+  pm_lock();
+  release_all_locked();
+  memset(live, 0, sizeof(live));
+  live_title[0] = '\0';
+  pm_unlock();
+}
+
+void padmap_apply(uint8_t js_index, uint8_t port, uint8_t *joy, uint8_t *btn_extra) {
+  if(js_index >= MAX_PADS || port >= PADMAP_PORTS) return;
+  pm_lock();
+  if(last_port[js_index] != port) {        /* moved to the other port (the pad in port 2 went): new half */
+    release_pad_locked(js_index);
+    last_port[js_index] = port;
+  }
+  uint16_t w = (uint16_t)(*joy | (*btn_extra << 8));
+  uint8_t add = 0;
+  for(int k = 0; k < NINPUTS; k++) {
+    const target_t *t = &live[port][k];
+    if(t->kind == KIND_NONE) continue;
+    bool down = w & inputs[k].bit;
+    w &= (uint16_t)~inputs[k].bit;
+    if(t->kind == KIND_JOY) {
+      if(down) add |= t->val;
+    } else if(down && !held[js_index][k]) {
+      held[js_index][k] = t->val;
+      hid_key(t->val, HID_KEY_DOWN);
+    } else if(!down && held[js_index][k]) {
+      hid_key(held[js_index][k], HID_KEY_UP);
+      held[js_index][k] = 0;
+    }
+  }
+  pm_unlock();
+  *joy = (uint8_t)((w & 0xff) | add);
+  *btn_extra = (uint8_t)(w >> 8);
+}
+
+bool padmap_claims(uint8_t btn_extra) {
+  if(!btn_extra) return false;
+  uint16_t w = (uint16_t)(btn_extra << 8);
+  bool any = false;
+  pm_lock();
+  for(int p = 0; p < PADMAP_PORTS && !any; p++)
+    for(int k = 0; k < NINPUTS; k++)
+      if(live[p][k].kind != KIND_NONE && (w & inputs[k].bit)) { any = true; break; }
+  pm_unlock();
+  return any;
+}
+
+uint8_t padmap_mouse_buttons(uint8_t js_index, uint8_t btns) {
+  if(!btns) return 0;
+  uint8_t port = hid_joystick_port(js_index, 0);
+  if(port == NO_JOYSTICK) {
+    if(!padmap_claims((uint8_t)(btns & 0x03))) return btns;   /* L1/R1 mapped nowhere: plain mouse buttons */
+    port = hid_joystick_port(js_index, 0x01);                  /* a mapped L1/R1 press claims a port */
+    if(port == NO_JOYSTICK) return btns;
+  }
+  pm_lock();
+  if(live[port][input_index("l1")].kind != KIND_NONE) btns &= (uint8_t)~0x01;
+  if(live[port][input_index("r1")].kind != KIND_NONE) btns &= (uint8_t)~0x02;
+  pm_unlock();
+  return btns;
+}
+
+/* ---- titles and files ---------------------------------------------------------------------------------- */
+
+/* "games/17" -> "/sd/Launcher/padmaps/games-17.txt"; false unless it is <letters>/<number> */
+static bool title_path(const char *title, char *path, size_t n) {
+  const char *slash = strchr(title, '/');
+  if(!slash || slash == title || slash - title > 12 || !slash[1] || strlen(slash + 1) > 6) return false;
+  for(const char *c = title; c < slash; c++)
+    if(*c < 'a' || *c > 'z') return false;
+  for(const char *c = slash + 1; *c; c++)
+    if(*c < '0' || *c > '9') return false;
+  snprintf(path, n, PADMAP_DIR "/%.*s-%s.txt", (int)(slash - title), title, slash + 1);
+  return true;
+}
+
+static int count(const mapping_t m) {
+  int n = 0;
+  for(int p = 0; p < PADMAP_PORTS; p++)
+    for(int k = 0; k < NINPUTS; k++)
+      if(m[p][k].kind != KIND_NONE) n++;
+  return n;
+}
+
+/* parses a file's text into m; lines it does not understand are skipped (a newer client's input names) */
+static void parse_file(char *text, mapping_t m, uint16_t menu) {
+  memset(m, 0, sizeof(mapping_t));
+  for(char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n")) {
+    char in[16], tg[8];
+    int port;
+    if(sscanf(line, "%d.%15[^=]=%7s", &port, in, tg) != 3 || (port != 1 && port != 2)) continue;
+    int k = input_index(in);
+    target_t t;
+    if(k < 0 || inputs[k].bit == menu || !parse_target(tg, &t)) continue;
+    m[port == 2 ? 0 : 1][k] = t;
+  }
+}
+
+static FRESULT write_file(const char *path, const mapping_t m) {
+  char text[FILE_MAX], tmp[104], tg[8];
+  size_t len = 0;
+  for(int p = 0; p < PADMAP_PORTS; p++)
+    for(int k = 0; k < NINPUTS; k++)
+      if(m[p][k].kind != KIND_NONE) {
+        target_text(&m[p][k], tg, sizeof(tg));
+        len += (size_t)snprintf(text + len, sizeof(text) - len, "%d.%s=%s\n", p == 0 ? 2 : 1, inputs[k].name, tg);
+      }
+  snprintf(tmp, sizeof(tmp), "%s.new", path);
+
+  FIL f;
+  UINT done = 0;
+  sdc_lock();
+  FRESULT r = f_mkdir(CARD_MOUNTPOINT "/Launcher");
+  if(r == FR_OK || r == FR_EXIST) r = f_mkdir(PADMAP_DIR);
+  if(r == FR_OK || r == FR_EXIST) r = f_open(&f, tmp, FA_CREATE_ALWAYS | FA_WRITE);
+  if(r == FR_OK) {
+    r = f_write(&f, text, (UINT)len, &done);
+    FRESULT c = f_close(&f);
+    if(r == FR_OK && done != len) r = FR_DISK_ERR;
+    if(r == FR_OK) r = c;
+  }
+  if(r == FR_OK) {
+    FRESULT u = f_unlink(path);
+    r = (u == FR_OK || u == FR_NO_FILE) ? f_rename(tmp, path) : u;
+  }
+  if(r != FR_OK) f_unlink(tmp);
+  sdc_unlock();
+  return r;
+}
+
+/* ---- the shell command ---------------------------------------------------------------------------------- */
+
+static void show(padmap_out_fn out, void *ctx) {
+  char line[48], tg[8];
+  pm_lock();
+  mapping_t m;
+  memcpy(m, live, sizeof(m));
+  snprintf(line, sizeof(line), "padmap: %s\r\n", live_title[0] ? live_title : (count(m) ? "(not saved)" : "none"));
+  pm_unlock();
+  out(ctx, line);
+  int n = 0;
+  for(int p = 0; p < PADMAP_PORTS; p++)
+    for(int k = 0; k < NINPUTS; k++)
+      if(m[p][k].kind != KIND_NONE) {
+        target_text(&m[p][k], tg, sizeof(tg));
+        snprintf(line, sizeof(line), "%d.%s=%s\r\n", p == 0 ? 2 : 1, inputs[k].name, tg);
+        out(ctx, line);
+        n++;
+      }
+  snprintf(line, sizeof(line), "OK %d\r\n", n);
+  out(ctx, line);
+}
+
+static const char *usage =
+  "usage: padmap [set <port> <input> <key hex|up|down|left|right|fire|fire2> | clear [<port> [<input>]] |\r\n"
+  "              load <section>/<number> | save <section>/<number>]\r\n"
+  "  ports 1|2; inputs up down left right cross circle square triangle l1 r1 l2 r2 l3 r3 share\r\n";
+
+void padmap_command(const char *args, padmap_out_fn out, void *ctx) {
+  char verb[8] = "", a1[24] = "", a2[16] = "", a3[16] = "";
+  int n = sscanf(args, "%7s %23s %15s %15s", verb, a1, a2, a3);
+  char line[160];
+
+  if(n < 1) { show(out, ctx); return; }
+
+  if(!strcasecmp(verb, "set") || !strcasecmp(verb, "clear")) {
+    bool set = !strcasecmp(verb, "set");
+    int port = n >= 2 ? atoi(a1) : 0, k = -1;
+    target_t t = { KIND_NONE, 0 };
+    if((set && n != 4) || (n >= 2 && port != 1 && port != 2)) { out(ctx, usage); return; }
+    if(n >= 3 && (k = input_index(a2)) < 0) {
+      snprintf(line, sizeof(line), "ERROR: no input '%s'\r\n", a2);
+      out(ctx, line);
+      return;
+    }
+    if(k >= 0 && inputs[k].bit == menu_bit()) {
+      snprintf(line, sizeof(line), "ERROR: %s opens the menu\r\n", inputs[k].name);
+      out(ctx, line);
+      return;
+    }
+    if(set && !parse_target(a3, &t)) {
+      snprintf(line, sizeof(line), "ERROR: '%s' is not a key or joystick action\r\n", a3);
+      out(ctx, line);
+      return;
+    }
+    pm_lock();
+    release_all_locked();                  /* nothing stays held under a mapping that changed */
+    for(int p = 0; p < PADMAP_PORTS; p++)
+      for(int i = 0; i < NINPUTS; i++)
+        if((n < 2 || p == (port == 2 ? 0 : 1)) && (k < 0 || i == k)) live[p][i] = set ? t : (target_t){ KIND_NONE, 0 };
+    live_title[0] = '\0';                  /* edited: no longer exactly the file */
+    pm_unlock();
+    out(ctx, "OK\r\n");
+    return;
+  }
+
+  if(!strcasecmp(verb, "load") || !strcasecmp(verb, "save")) {
+    char path[96];
+    if(n != 2 || !title_path(a1, path, sizeof(path))) {
+      out(ctx, "ERROR: title must be <section>/<number>, e.g. games/17\r\n");
+      return;
+    }
+    if(!strcasecmp(verb, "load")) {
+      static char text[FILE_MAX + 1];       /* the shell runs one command at a time */
+      mapping_t m;
+      FIL f;
+      UINT got = 0;
+      sdc_lock();
+      FRESULT r = f_open(&f, path, FA_READ);
+      if(r == FR_OK) {
+        r = f_read(&f, text, FILE_MAX, &got);
+        f_close(&f);
+      }
+      sdc_unlock();
+      if(r == FR_NO_FILE || r == FR_NO_PATH) got = 0;
+      else if(r != FR_OK) {
+        snprintf(line, sizeof(line), "ERROR: cannot read %s (%d)\r\n", path, (int)r);
+        out(ctx, line);
+        return;
+      }
+      text[got] = '\0';
+      parse_file(text, m, menu_bit());
+      pm_lock();
+      release_all_locked();
+      memcpy(live, m, sizeof(live));
+      snprintf(live_title, sizeof(live_title), "%s", a1);
+      pm_unlock();
+      snprintf(line, sizeof(line), "OK %d mapped\r\n", count(m));
+      out(ctx, line);
+    } else {
+      mapping_t m;
+      pm_lock();
+      memcpy(m, live, sizeof(m));
+      pm_unlock();
+      FRESULT r;
+      if(count(m)) {
+        r = write_file(path, m);
+      } else {
+        sdc_lock();
+        r = f_unlink(path);
+        sdc_unlock();
+        if(r == FR_NO_FILE || r == FR_NO_PATH) r = FR_OK;
+      }
+      if(r != FR_OK) {
+        snprintf(line, sizeof(line), "ERROR: cannot write %s (%d)\r\n", path, (int)r);
+        out(ctx, line);
+        return;
+      }
+      pm_lock();
+      snprintf(live_title, sizeof(live_title), "%s", a1);
+      pm_unlock();
+      snprintf(line, sizeof(line), count(m) ? "OK %d saved\r\n" : "OK removed\r\n", count(m));
+      out(ctx, line);
+    }
+    return;
+  }
+
+  out(ctx, usage);
+}

@@ -14,6 +14,7 @@
 #include "ps2helper.h"
 
 #include "hid2latin1.h"
+#include "padmap.h"
 
 #ifdef ESP_PLATFORM
 #include <freertos/FreeRTOS.h>
@@ -42,6 +43,7 @@ void hid_release_joystick(uint8_t idx) {
   joystick_map &= ~(1<<idx);
   usb_debugf("Releasing joystick %d (map = %02x)", idx, joystick_map);
   padmouse_release(idx);
+  padmap_pad_release(idx);   // keys a mapped button held
   port_release(idx);
 }
 
@@ -310,10 +312,15 @@ static void joystick_push(uint8_t index, uint8_t joy, uint8_t ax, uint8_t ay, ui
 
   if(osd_is_visible()) {
     // if OSD is visible, then process events locally
+    padmap_pad_release(index);   // no mapped key stays held behind the menu
     menu_joystick_state(joy);
   } else {
-    uint8_t port = hid_joystick_port(index, joy);   // the Amiga port this pad has, by first use
-    if(port != NO_JOYSTICK) port_send(port, joy, ax, ay, btn_extra);
+    // the Amiga port this pad has, by first use; a press of a mapped extra button (L2, Share ...) claims one too
+    uint8_t port = hid_joystick_port(index, joy | (padmap_claims(btn_extra) ? 0x01 : 0));
+    if(port != NO_JOYSTICK) {
+      padmap_apply(index, port, &joy, &btn_extra);   // per-game mapping (padmap.c): keys out, joystick actions in
+      port_send(port, joy, ax, ay, btn_extra);
+    }
   }
 }
 
@@ -864,7 +871,7 @@ void parse_with_sdl_mapping(const hid_report_t *report,
       ry = 255 - ry;
     uint8_t mbtns = (read_button_idx(buffer, report, map->btn_leftshoulder)  ? 0x01 : 0) |
                     (read_button_idx(buffer, report, map->btn_rightshoulder) ? 0x02 : 0);
-    padmouse_update(state->js_index, rx, ry, mbtns);
+    padmouse_update(state->js_index, rx, ry, padmap_mouse_buttons(state->js_index, mbtns));   // a mapped L1/R1 is no mouse button
   }
 
   if ((joy != state->last_state) ||

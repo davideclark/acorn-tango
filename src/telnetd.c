@@ -21,6 +21,7 @@
 #include "pico/stdio/driver.h"
 #include "sdc.h"
 #include "disks.h"
+#include "padmap.h"
 #include "hid.h"
 #include "sysctrl.h"
 #include "mcu_hw.h"
@@ -275,6 +276,7 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
             tn_puts(fd, "OK\r\n");
         } else if (!strcasecmp(arg, "hold")) {
             sys_set_val('R', 1);
+            padmap_clear_all();   /* Play starts here: no game keeps the last one's pad mapping */
             tn_puts(fd, "OK\r\n");
         } else if (!strcasecmp(arg, "release")) {
             sys_set_val('R', 0);
@@ -426,6 +428,13 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
                 tn_puts(fd, line);
             }
         }
+    } else if (!strcasecmp(verb, "padmap")) {
+        /* pad buttons mapped to keys or joystick actions, per game and Amiga port (padmap.c) */
+        const char *args = (const char *)command;
+        while (*args == ' ')
+            args++;
+        args += strlen(verb);
+        padmap_command(args, tn_disks_out, (void *)(intptr_t)fd);
     } else if (!strcasecmp(verb, "drives")) {
         disks_drives(tn_disks_out, (void *)(intptr_t)fd);
     } else if (!strcasecmp(verb, "reboot")) {
@@ -448,7 +457,8 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
                     "          wifi [status|list|scan|add|forget|connect|join],\r\n"
                     "          bt [list|scan|disconnect <id>],\r\n"
                     "          ls [<folder>], drives, newdisk <name>,\r\n"
-                    "          key <usage hex> down|up|tap, key release\r\n");
+                    "          key <usage hex> down|up|tap, key release,\r\n"
+                    "          padmap [set|clear|load|save ...]\r\n");
         tn_puts(fd, "  reset = reset the Amiga, reboot = restart the companion\r\n");
         tn_puts(fd, "drives (NanoMig): 0-3 = DF0:-DF3:  4 = DH0:  5 = DH1:\r\n");
     } else {
