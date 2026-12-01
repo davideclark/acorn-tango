@@ -22,6 +22,7 @@
 #include "sdc.h"
 #include "disks.h"
 #include "padmap.h"
+#include "whdlaunch.h"
 #include "hid.h"
 #include "sysctrl.h"
 #include "mcu_hw.h"
@@ -435,6 +436,13 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
             args++;
         args += strlen(verb);
         padmap_command(args, tn_disks_out, (void *)(intptr_t)fd);
+    } else if (!strcasecmp(verb, "whd")) {
+        /* the WHDLoad launch floppy (whdlaunch.c): whd <drawer> <slave> [<arg>...] */
+        const char *args = (const char *)command;
+        while (*args == ' ')
+            args++;
+        args += strlen(verb);
+        whdlaunch_command(args, tn_disks_out, (void *)(intptr_t)fd);
     } else if (!strcasecmp(verb, "drives")) {
         disks_drives(tn_disks_out, (void *)(intptr_t)fd);
     } else if (!strcasecmp(verb, "reboot")) {
@@ -458,7 +466,8 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
                     "          bt [list|scan|disconnect <id>],\r\n"
                     "          ls [<folder>], drives, newdisk <name>,\r\n"
                     "          key <usage hex> down|up|tap, key release,\r\n"
-                    "          padmap [set|clear|load|save ...]\r\n");
+                    "          padmap [set|clear|load|save ...],\r\n"
+                    "          whd <drawer> <slave> [<arg>...]\r\n");
         tn_puts(fd, "  reset = reset the Amiga, reboot = restart the companion\r\n");
         tn_puts(fd, "drives (NanoMig): 0-3 = DF0:-DF3:  4 = DH0:  5 = DH1:\r\n");
     } else {
