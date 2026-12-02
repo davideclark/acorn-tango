@@ -282,7 +282,7 @@ static void port_release(uint8_t js_index) {
   if(moved) port_send(1, 0, 0x80, 0x80, 0);
 }
 
-static void joystick_push(uint8_t index, uint8_t joy, uint8_t ax, uint8_t ay, uint8_t btn_extra) {
+static void joystick_push(uint8_t index, uint8_t joy, uint8_t ax, uint8_t ay, uint8_t btn_extra, uint8_t dirs) {
   usb_debugf("JOY%d: D %02x X %02x Y %02x EB %02x", index, joy, ax, ay, btn_extra);
 
   // check if there's a gamepad menu button enabled in the config
@@ -318,7 +318,7 @@ static void joystick_push(uint8_t index, uint8_t joy, uint8_t ax, uint8_t ay, ui
     // the Amiga port this pad has, by first use; a press of a mapped extra button (L2, Share ...) claims one too
     uint8_t port = hid_joystick_port(index, joy | (padmap_claims(btn_extra) ? 0x01 : 0));
     if(port != NO_JOYSTICK) {
-      padmap_apply(index, port, &joy, &btn_extra);   // per-game mapping (padmap.c): keys out, joystick actions in
+      padmap_apply(index, port, &joy, &btn_extra, dirs);   // per-game mapping (padmap.c): keys out, joystick actions in
       port_send(port, joy, ax, ay, btn_extra);
     }
   }
@@ -573,7 +573,7 @@ void joystick_parse(const hid_report_t *report, struct hid_joystick_state_S *sta
     state->last_state_y = ay;
     state->last_state_btn_extra = btn_extra;
 
-    joystick_push(state->js_index, joy, ax, ay, btn_extra);
+    joystick_push(state->js_index, joy, ax, ay, btn_extra, PADMAP_DIRS_MERGED);
   }
 }
 
@@ -803,6 +803,16 @@ void parse_with_sdl_mapping(const hid_report_t *report,
       dpad |= DIR_UP;
   }
 
+  // amiga-tango: the D-pad's and the left stick's own directions, for the per-game mapping (padmap.c), which can
+  // map them apart; what goes to the Amiga when nothing is mapped stays upstream's (the stick only if the D-pad is centred)
+  uint8_t split_dirs = dpad;
+  {
+    uint8_t sx = read_axis_u8(buffer, report, map->axis_lx, false);
+    uint8_t sy = read_axis_u8(buffer, report, map->axis_ly, false);
+    split_dirs |= (uint8_t)(((sx > AX_HIGH) ? DIR_RIGHT : 0) | ((sx < AX_LOW) ? DIR_LEFT : 0) |
+                            ((sy > AX_HIGH) ? DIR_DOWN : 0) | ((sy < AX_LOW) ? DIR_UP : 0)) << 4;
+  }
+
   // otherwise parse directions from analogue axes
   if (dpad == 0)
     {
@@ -874,17 +884,21 @@ void parse_with_sdl_mapping(const hid_report_t *report,
     padmouse_update(state->js_index, rx, ry, padmap_mouse_buttons(state->js_index, mbtns));   // a mapped L1/R1 is no mouse button
   }
 
+  static uint8_t last_split_dirs[8];     // amiga-tango: D-pad up while the stick is up changes no merged bit
+  uint8_t js = state->js_index & 7;
   if ((joy != state->last_state) ||
       (ax != state->last_state_x) ||
       (ay != state->last_state_y) ||
-      (btn_extra != state->last_state_btn_extra))
+      (btn_extra != state->last_state_btn_extra) ||
+      (split_dirs != last_split_dirs[js]))
   {
     state->last_state = joy;
     state->last_state_x = ax;
     state->last_state_y = ay;
     state->last_state_btn_extra = btn_extra;
+    last_split_dirs[js] = split_dirs;
 
-    joystick_push(state->js_index, joy, ax, ay, btn_extra);
+    joystick_push(state->js_index, joy, ax, ay, btn_extra, split_dirs);
   }
 }
 

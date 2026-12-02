@@ -18,8 +18,11 @@ void padmap_command(const char *args, padmap_out_fn out, void *ctx);
 void padmap_clear_all(void);
 
 // hid.c, for each pad report about to go to Amiga port 'port' (0/1): mapped inputs send their keys and
-// are taken out of joy/btn_extra, joystick-action targets are added to joy
-void padmap_apply(uint8_t js_index, uint8_t port, uint8_t *joy, uint8_t *btn_extra);
+// are taken out of joy/btn_extra, joystick-action targets are added to joy. dirs: the D-pad's own directions
+// (bits 0-3, as joy's) and the left stick's (bits 4-7), or PADMAP_DIRS_MERGED for a pad that only gives joy's
+// merged directions (then the stick inputs lup..lright are never pressed and up..right mean both, as before)
+#define PADMAP_DIRS_MERGED 0xff
+void padmap_apply(uint8_t js_index, uint8_t port, uint8_t *joy, uint8_t *btn_extra, uint8_t dirs);
 
 // hid.c: true if any of the pressed btn_extra bits is mapped on either port (a press of one then claims an
 // Amiga port, as a joystick button does)

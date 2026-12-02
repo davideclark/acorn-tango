@@ -20,6 +20,11 @@
  * Files: /sd/Launcher/padmaps/<section>-<number>.txt, one "<port>.<input>=<target>" per line.
  * "reset hold" (Play's first step) clears the live mapping: telnetd.c calls padmap_clear_all().
  *
+ * The D-pad and the left stick: up/down/left/right are the D-pad, lup/ldown/lleft/lright the left stick. A port's
+ * half that maps none of the stick inputs keeps the old meaning (up..right = both: hid.c merges them, the D-pad
+ * first), so older files work as before; once it maps one, the two are apart and what is left unmapped of either
+ * still moves the joystick (the D-pad's directions first).
+ *
  * Not mappable: the button [MENU] GAMEPAD_TRIGGER names (Options here: it opens the OSD), the right stick
  * (the pad mouse), the PS button and the touchpad. */
 #include <stdio.h>
@@ -40,9 +45,11 @@
 #define MAX_PADS      8                 /* hid.c's joystick_map is 8 bits */
 #define FILE_MAX      1024              /* 30 lines of at most 20 characters fit easily */
 
-/* the inputs, as bits of joy | btn_extra << 8 */
-static const struct { const char *name; uint16_t bit; } inputs[] = {
+/* the inputs, as bits of joy | btn_extra << 8 | the left stick's own directions << 16 */
+#define STICK_BITS 0xf0000u
+static const struct { const char *name; uint32_t bit; } inputs[] = {
   { "up", 0x0008 }, { "down", 0x0004 }, { "left", 0x0002 }, { "right", 0x0001 },
+  { "lup", 0x80000 }, { "ldown", 0x40000 }, { "lleft", 0x20000 }, { "lright", 0x10000 },
   { "cross", 0x0010 }, { "circle", 0x0020 }, { "square", 0x0040 }, { "triangle", 0x0080 },
   { "l1", 0x0100 }, { "r1", 0x0200 }, { "share", 0x0400 },
   { "l2", 0x1000 }, { "r2", 0x2000 }, { "l3", 0x4000 }, { "r3", 0x8000 },
@@ -141,20 +148,32 @@ void padmap_clear_all(void) {
   pm_unlock();
 }
 
-void padmap_apply(uint8_t js_index, uint8_t port, uint8_t *joy, uint8_t *btn_extra) {
+/* true if the port's half maps any of the left stick's own inputs; call with the lock held */
+static bool maps_stick_locked(uint8_t port) {
+  for(int k = 0; k < NINPUTS; k++)
+    if((inputs[k].bit & STICK_BITS) && live[port][k].kind != KIND_NONE) return true;
+  return false;
+}
+
+void padmap_apply(uint8_t js_index, uint8_t port, uint8_t *joy, uint8_t *btn_extra, uint8_t dirs) {
   if(js_index >= MAX_PADS || port >= PADMAP_PORTS) return;
   pm_lock();
   if(last_port[js_index] != port) {        /* moved to the other port (the pad in port 2 went): new half */
     release_pad_locked(js_index);
     last_port[js_index] = port;
   }
-  uint16_t w = (uint16_t)(*joy | (*btn_extra << 8));
+  uint32_t w = (uint32_t)(*joy | (*btn_extra << 8));
+  /* The D-pad and the left stick apart only when this half maps a stick input: otherwise up..right are joy's
+     merged directions (the D-pad, or the stick when the D-pad is centred), as before the stick inputs existed,
+     so older mapping files work as they did */
+  bool split = dirs != PADMAP_DIRS_MERGED && maps_stick_locked(port);
+  if(split) w = (w & ~0x0fu) | (dirs & 0x0fu) | ((uint32_t)(dirs >> 4) << 16);
   uint8_t add = 0;
   for(int k = 0; k < NINPUTS; k++) {
     const target_t *t = &live[port][k];
     if(t->kind == KIND_NONE) continue;
     bool down = w & inputs[k].bit;
-    w &= (uint16_t)~inputs[k].bit;
+    w &= ~inputs[k].bit;
     if(t->kind == KIND_JOY) {
       if(down) add |= t->val;
     } else if(down && !held[js_index][k]) {
@@ -166,13 +185,15 @@ void padmap_apply(uint8_t js_index, uint8_t port, uint8_t *joy, uint8_t *btn_ext
     }
   }
   pm_unlock();
-  *joy = (uint8_t)((w & 0xff) | add);
-  *btn_extra = (uint8_t)(w >> 8);
+  /* what is left of the directions goes to the port: the D-pad's, or the stick's when the D-pad has none left */
+  uint8_t d = (uint8_t)(w & 0x0f), st = (uint8_t)((w >> 16) & 0x0f);
+  *joy = (uint8_t)((w & 0xf0) | (d ? d : st) | add);
+  *btn_extra = (uint8_t)((w >> 8) & 0xff);
 }
 
 bool padmap_claims(uint8_t btn_extra) {
   if(!btn_extra) return false;
-  uint16_t w = (uint16_t)(btn_extra << 8);
+  uint32_t w = (uint32_t)(btn_extra << 8);
   bool any = false;
   pm_lock();
   for(int p = 0; p < PADMAP_PORTS && !any; p++)
@@ -315,7 +336,7 @@ static const char *usage =
   "usage: padmap [show <title> | set [<title>] <port> <input> <key hex|up|down|left|right|fire|fire2> |\r\n"
   "              clear [<title>] [<port> [<input>]] | load <title> | save <title>]\r\n"
   "  title <section>/<number> (e.g. games/17): its file; without one, the live mapping\r\n"
-  "  ports 1|2; inputs up down left right cross circle square triangle l1 r1 l2 r2 l3 r3 share\r\n";
+  "  ports 1|2; inputs up down left right lup ldown lleft lright cross circle square triangle l1 r1 l2 r2 l3 r3 share\r\n";
 
 static void bad_title(padmap_out_fn out, void *ctx) {
   out(ctx, "ERROR: title must be <section>/<number>, e.g. games/17\r\n");
