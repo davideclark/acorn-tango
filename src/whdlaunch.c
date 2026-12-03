@@ -223,3 +223,48 @@ void whdlaunch_command(const char *args, whdlaunch_out_fn out, void *ctx) {
   sdc_unlock();
   out(ctx, ok ? (fresh ? "OK made\r\n" : "OK\r\n") : "ERROR: write failed\r\n");
 }
+
+/* whddone <floppy>: has the Amiga finished the slave update on this update floppy (a path on the card, e.g.
+ * Launcher/whdupdate/games-2515.adf)? The update script writes a file "done" onto the floppy after the copy worked;
+ * a file "reports", put on when the floppy is made, says the floppy records it (tools/whdupdate.py in the main repo,
+ * docs/whdupdate-done-2026-12-03.md). Each has its own slot in the root block's hash table, so one block read tells.
+ * Replies "whddone: done", "whddone: not done", "whddone: unknown" (an older floppy, or not a floppy) or
+ * "ERROR: ...". Read-only: safe while the floppy is in a drive and the Amiga runs. */
+void whdlaunch_done_command(const char *args, whdlaunch_out_fn out, void *ctx) {
+  static char buf[160];
+  char *words[MAX_WORDS];
+  int n = 0;
+  if(!split(args, buf, sizeof(buf), words, &n) || n != 1) {
+    out(ctx, "usage: whddone <floppy>\r\n");
+    return;
+  }
+  if(strstr(words[0], "..") || words[0][0] == '/') {
+    out(ctx, "ERROR: a path on the card, e.g. Launcher/whdupdate/games-0001.adf\r\n");
+    return;
+  }
+  static char path[sizeof(CARD_MOUNTPOINT) + 1 + sizeof(buf)];
+  snprintf(path, sizeof(path), CARD_MOUNTPOINT "/%s", words[0]);
+
+  static FIL f;   /* FIL holds a sector buffer: too big for the shell task's stack */
+  static uint8_t b[BLK];
+  UINT got = 0;
+  sdc_lock();
+  FRESULT r = f_open(&f, path, FA_OPEN_EXISTING | FA_READ);
+  bool ok = r == FR_OK && f_lseek(&f, (FSIZE_t)ROOT * BLK) == FR_OK && f_read(&f, b, BLK, &got) == FR_OK;
+  if(r == FR_OK) f_close(&f);
+  sdc_unlock();
+  if(r == FR_NO_FILE || r == FR_NO_PATH) {
+    out(ctx, "ERROR: no such file\r\n");
+    return;
+  }
+  if(!ok) {
+    out(ctx, "ERROR: cannot read the file\r\n");
+    return;
+  }
+  /* a root block: T_HEADER at the start, ST_ROOT at the end */
+  if(got < BLK || get32(b) != 2 || get32(b + BLK - 4) != 1 || !get32(b + 24 + 4 * name_hash("reports"))) {
+    out(ctx, "whddone: unknown\r\n");
+    return;
+  }
+  out(ctx, get32(b + 24 + 4 * name_hash("done")) ? "whddone: done\r\n" : "whddone: not done\r\n");
+}
