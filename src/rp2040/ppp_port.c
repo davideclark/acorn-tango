@@ -690,6 +690,11 @@ bool ppp_port_listen(void) {
 #endif
     if(!ip_addr_isany(dns)) ppp_set_ipcp_dnsaddr(ppp, 0, ip_2_ip4(dns));
 
+    // server mode: send nothing until the Amiga's dialer speaks first. Without it lwIP keeps sending LCP
+    // Configure-Requests down the serial line, and software that is not a dialer sees them (Sensible Soccer
+    // stops on a blank screen after its intro, also on upstream's firmware)
+    ppp_set_silent(ppp, 1);
+
     ended = false;
     err = ppp_listen(ppp);
   }
