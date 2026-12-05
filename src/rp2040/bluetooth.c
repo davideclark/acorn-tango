@@ -27,6 +27,7 @@
 #include "btstack_config.h"
 #include "ble_link.h"
 #include <btstack.h>
+#include "pico/time.h"
 
 // #define  ENABLE_BTSTACK_LOGGING
 
@@ -61,7 +62,15 @@ static struct bt_hid_device_S {
   bool up;                     // descriptor parsed, reports flowing (for "bt list")
   bool battery_valid;
   uint8_t battery_raw;         // DS4 status byte: level 0-10 (11 = full) in the low nibble, 0x10 = cable plugged in  
+  // report timing for "bt stats" (2026-12-05: taps over Bluetooth arrived late and in bunches, wired was steady)
+  uint32_t st_last_us, st_n, st_max_us;
+  uint32_t st_hist[7];         // gaps <5, <10, <20, <50, <100, <500, >=500 ms
 } bt_hid_device[MAX_BT_HID_DEVICES];
+
+static uint32_t bt_mode_changes;          // HCI mode change events (active <-> sniff), with the last one's details
+static uint8_t bt_last_mode;              // 0 active, 1 hold, 2 sniff
+static uint16_t bt_last_interval;         // in 0.625 ms slots
+static uint32_t bt_since_us;              // when the stats were last cleared
 
 static btstack_packet_callback_registration_t hci_event_callback_registration;
 
@@ -211,6 +220,14 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
       }
       break;
       
+    case HCI_EVENT_MODE_CHANGE:
+      bt_mode_changes++;
+      bt_last_mode = hci_event_mode_change_get_mode(packet);
+      bt_last_interval = hci_event_mode_change_get_interval(packet);
+      bt_debugf("link 0x%04x mode %d (0 active, 2 sniff), interval %u slots",
+		hci_event_mode_change_get_handle(packet), bt_last_mode, bt_last_interval);
+      break;
+
     // why a link ends and how pairing goes: a PS4 controller connected and dropped after about a second
     case HCI_EVENT_DISCONNECTION_COMPLETE:
       bt_debugf("link 0x%04x closed, reason 0x%02x",
@@ -410,6 +427,16 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	else {
 	  uint8_t const* data = hid_subevent_report_get_report(packet);
 	  uint16_t len = hid_subevent_report_get_report_len(packet);
+	  {
+	    uint32_t now = time_us_32();
+	    if(dev->st_n) {
+	      uint32_t gap = now - dev->st_last_us, ms = gap / 1000;
+	      if(gap > dev->st_max_us) dev->st_max_us = gap;
+	      dev->st_hist[ms < 5 ? 0 : ms < 10 ? 1 : ms < 20 ? 2 : ms < 50 ? 3 : ms < 100 ? 4 : ms < 500 ? 5 : 6]++;
+	    }
+	    dev->st_last_us = now;
+	    dev->st_n++;
+	  }
 #if BT_REPORT_DEBUG
 	  bt_debugf("HID_SUBEVENT_REPORT");
 	  printf("Report "); hexdump(data, len);
@@ -652,7 +679,7 @@ static void bt_main_disconnect(void *ctx) {
 
 void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), void *ctx) {
   static btstack_context_callback_registration_t scan_reg, disc_reg;
-  char line[112];
+  char line[160];
   while(*args == ' ') args++;
 
   if(!*args || !strncmp(args, "list", 4)) {
@@ -692,6 +719,26 @@ void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), 
     disc_reg.context = (void *)(intptr_t)i;
     btstack_run_loop_execute_on_main_thread(&disc_reg);
     out(ctx, "OK\r\n");
+  } else if(!strncmp(args, "stats", 5)) {
+    /* gaps between each Bluetooth controller's input reports since the last "bt stats", then cleared */
+    uint32_t now = time_us_32();
+    snprintf(line, sizeof(line), "over %lu ms; mode changes %lu, last mode %u interval %u slots\r\n",
+             (unsigned long)((now - bt_since_us) / 1000), (unsigned long)bt_mode_changes, bt_last_mode, bt_last_interval);
+    out(ctx, line);
+    for(int i = 0; i < MAX_BT_HID_DEVICES; i++) {
+      struct bt_hid_device_S *d = &bt_hid_device[i];
+      if(d->dev_state == DEV_UNUSED) continue;
+      snprintf(line, sizeof(line), "b%d reports %lu max %lu ms; <5 %lu <10 %lu <20 %lu <50 %lu <100 %lu <500 %lu >=500 %lu\r\n",
+               i, (unsigned long)d->st_n, (unsigned long)(d->st_max_us / 1000),
+               (unsigned long)d->st_hist[0], (unsigned long)d->st_hist[1], (unsigned long)d->st_hist[2],
+               (unsigned long)d->st_hist[3], (unsigned long)d->st_hist[4], (unsigned long)d->st_hist[5],
+               (unsigned long)d->st_hist[6]);
+      out(ctx, line);
+      d->st_n = 0; d->st_max_us = 0;
+      memset(d->st_hist, 0, sizeof(d->st_hist));
+    }
+    bt_mode_changes = 0;
+    bt_since_us = now;
   } else
-    out(ctx, "usage: bt [list|scan|disconnect <id>]\r\n");
+    out(ctx, "usage: bt [list|scan|disconnect <id>|stats]\r\n");
 }
