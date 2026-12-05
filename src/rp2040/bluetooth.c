@@ -66,6 +66,15 @@ static struct bt_hid_device_S {
   uint8_t battery_raw;         // DS4 status byte: level 0-10 (11 = full) in the low nibble, 0x10 = cable plugged in  
   // report timing for "bt stats" (2026-12-05: taps over Bluetooth arrived late and in bunches, wired was steady)
   hci_con_handle_t con_handle; // the ACL link, for "bt qos"
+  // for "bt info" and the model check (2026-12-05: Steve's first-model DS4, CUH-ZCT1, showed as "Gamepad" with
+  // no input over Bluetooth; only the second model, 054c:09cc, had been tried)
+  uint16_t desc_len;           // the HID descriptor's length, and whether it declares report 0x11 (is_ds4()'s test)
+  bool desc_has_11;
+  bool pnp_done;               // the Device ID record (SDP) was read: vendor, product, version (0 = not given)
+  uint16_t pnp_vid, pnp_pid, pnp_ver;
+  uint32_t rep_n01, rep_n11, rep_nother;   // input reports by id: 0x01 (basic), 0x11 (DS4 full), others
+  uint8_t last_id, last[12];   // the last input report: id, length, first bytes after the id
+  uint16_t last_len;
   uint32_t st_last_us, st_n, st_max_us;
   uint32_t st_hist[7];         // gaps <5, <10, <20, <50, <100, <500, >=500 ms
 } bt_hid_device[MAX_BT_HID_DEVICES];
@@ -107,6 +116,114 @@ static void bt_coex_update(bool force) {
 
 static btstack_packet_callback_registration_t hci_event_callback_registration;
 
+/* A PS4 controller (DualShock 4) once known: the USB button map for its model, the light bar, and the requests
+   that switch it to full reports (0x11), as Bluepad32 does. pid: 0x05c4 first model, 0x09cc second (or 0x0ba0,
+   Sony's wireless adapter). */
+const UsbGamepadMap *mcu_hw_find_gamepad_map(uint16_t vid, uint16_t pid, int version);   // mcu_hw.c
+static void ds4_set_lightbar(uint16_t cid, uint8_t r, uint8_t g, uint8_t b);
+static void ds4_setup(struct bt_hid_device_S *dev, uint16_t pid) {
+  dev->ds4 = true;
+  // Over Bluetooth the HID descriptor alone gives no button map (the buttons came in descriptor order, Square was
+  // fire). Use the map the same controller gets over USB.
+  const UsbGamepadMap *map = mcu_hw_find_gamepad_map(0x054c, pid, 0x0100);
+  if(!map) map = mcu_hw_find_gamepad_map(0x054c, 0x09cc, 0x0100);
+  for(int i = 0; map && i < MAX_BT_HID_REPORTS; i++)
+    if(dev->rep[i].type == REPORT_TYPE_JOYSTICK) {
+      dev->rep[i].map = map;
+      dev->rep[i].map_found = 1;
+      dev->rep[i].map_checked = 1;
+      bt_debugf("PS4 controller (054c:%04x): using the '%s' button map", pid, map->name);
+    }
+  ds4_set_lightbar(dev->hid_host_cid, 0x00, 0x00, 0x40);   // blue: visible proof it was heard
+  // EXPERIMENT (2026-11-04): Linux and the PS4 read the calibration (feature report 0x05 over Bluetooth) right
+  // after connecting; the controller still hung up after ~2 s with only the light bar. Now the same set-up as
+  // Bluepad32 (known to work with the DS4 on BTstack): the calibration feature report 0x02 (it "starts"
+  // something when asked during the controller's initialisation), then 0xA3 (firmware version) once 0x02 is in.
+  uint8_t st = hid_host_send_get_report(dev->hid_host_cid, HID_REPORT_TYPE_FEATURE, 0x02);
+  bt_debugf("PS4 controller: calibration (feature 0x02) requested, status 0x%02x", st);
+}
+
+/* The Device ID record (SDP, PnP Information 0x1200: vendor 0x0201, product 0x0202, version 0x0203), read from every
+   controller once it is connected, one at a time (BTstack's SDP client runs one query). A DS4 that is_ds4() missed
+   (its descriptor differs) is set up from it; for the others it is only shown by "bt info". */
+static bd_addr_t pnp_addr;
+static bool pnp_busy;
+static uint8_t pnp_buf[8];
+static uint16_t pnp_vid, pnp_pid, pnp_ver;
+static btstack_context_callback_registration_t pnp_reg;
+static void pnp_start(void *ctx);
+
+static struct bt_hid_device_S *get_dev_by_addr(const bd_addr_t addr) {
+  for(int i = 0; i < MAX_BT_HID_DEVICES; i++)
+    if(bt_hid_device[i].dev_state != DEV_UNUSED && !bd_addr_cmp(bt_hid_device[i].bd_addr, addr))
+      return &bt_hid_device[i];
+  return NULL;
+}
+
+static void pnp_next(void) {          // another connected controller still unread? then it is next
+  for(int i = 0; i < MAX_BT_HID_DEVICES; i++)
+    if(bt_hid_device[i].dev_state != DEV_UNUSED && bt_hid_device[i].up && !bt_hid_device[i].pnp_done) {
+      bd_addr_copy(pnp_addr, bt_hid_device[i].bd_addr);
+      pnp_busy = true;
+      pnp_reg.callback = pnp_start;
+      if(sdp_client_register_query_callback(&pnp_reg) != ERROR_CODE_SUCCESS) pnp_start(NULL);
+      return;
+    }
+}
+
+static void pnp_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
+  (void)channel; (void)size;
+  if(packet_type != HCI_EVENT_PACKET) return;
+  switch(hci_event_packet_get_type(packet)) {
+  case SDP_EVENT_QUERY_ATTRIBUTE_VALUE: {
+    uint16_t off = sdp_event_query_attribute_byte_get_data_offset(packet);
+    uint16_t alen = sdp_event_query_attribute_byte_get_attribute_length(packet);
+    if(off < sizeof(pnp_buf)) pnp_buf[off] = sdp_event_query_attribute_byte_get_data(packet);
+    if(off + 1 == alen && alen <= sizeof(pnp_buf)) {
+      uint16_t v = 0;
+      if(de_element_get_uint16(pnp_buf, &v))
+        switch(sdp_event_query_attribute_byte_get_attribute_id(packet)) {
+        case BLUETOOTH_ATTRIBUTE_VENDOR_ID:  pnp_vid = v; break;
+        case BLUETOOTH_ATTRIBUTE_PRODUCT_ID: pnp_pid = v; break;
+        case 0x0203:                         pnp_ver = v; break;   // version
+        }
+    }
+  } break;
+  case SDP_EVENT_QUERY_COMPLETE: {
+    struct bt_hid_device_S *dev = get_dev_by_addr(pnp_addr);
+    bt_debugf("Device ID of %s: %04x:%04x version %04x (status 0x%02x)", bd_addr_to_str(pnp_addr), pnp_vid, pnp_pid,
+              pnp_ver, sdp_event_query_complete_get_status(packet));
+    if(dev) {
+      dev->pnp_done = true;
+      dev->pnp_vid = pnp_vid; dev->pnp_pid = pnp_pid; dev->pnp_ver = pnp_ver;
+      if(!dev->ds4 && pnp_vid == 0x054c && (pnp_pid == 0x05c4 || pnp_pid == 0x09cc || pnp_pid == 0x0ba0)) {
+        bt_debugf("a PS4 controller that its descriptor did not show (%u bytes, report 0x11 %s): set up now",
+                  dev->desc_len, dev->desc_has_11 ? "declared" : "not declared");
+        ds4_setup(dev, pnp_pid);
+      }
+    }
+    pnp_busy = false;
+    pnp_next();
+  } break;
+  default:
+    break;
+  }
+}
+
+static void pnp_start(void *ctx) {
+  (void)ctx;
+  pnp_vid = pnp_pid = pnp_ver = 0;
+  memset(pnp_buf, 0, sizeof(pnp_buf));
+  uint8_t st = sdp_client_query_uuid16(&pnp_handler, pnp_addr, BLUETOOTH_SERVICE_CLASS_PNP_INFORMATION);
+  if(st != ERROR_CODE_SUCCESS) {
+    bt_debugf("Device ID query for %s not started (0x%02x)", bd_addr_to_str(pnp_addr), st);
+    struct bt_hid_device_S *dev = get_dev_by_addr(pnp_addr);
+    if(dev) dev->pnp_done = true;      // not again: "bt info" shows it as not given
+    pnp_busy = false;
+    pnp_next();
+  }
+}
+
 // SDP
 static uint8_t hid_descriptor_storage[MAX_ATTRIBUTE_VALUE_SIZE];
 
@@ -133,7 +250,6 @@ static struct bt_hid_device_S *get_dev_by_hid_cid(uint16_t cid) {
 
 static volatile bool bt_scanning;   // an inquiry runs (bluetooth_scan() to GAP_EVENT_INQUIRY_COMPLETE), for "bt list"
 
-const UsbGamepadMap *mcu_hw_find_gamepad_map(uint16_t vid, uint16_t pid, int version);   // mcu_hw.c
 
 static bool is_ds4(const uint8_t *d, uint16_t len) {
   if(len < 400) return false;
@@ -386,7 +502,15 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	    bt_debugf("hid descriptor (%d):", hid_descriptor_len);
 	    hexdump(hid_descriptor, hid_descriptor_len);
 	    bool ds4 = is_ds4(hid_descriptor, hid_descriptor_len);   // before the parser moves the pointer
-	    dev->ds4 = ds4;
+	    dev->ds4 = false;                                          // ds4_setup() sets it, below
+	    dev->desc_len = hid_descriptor_len;
+	    dev->desc_has_11 = false;
+	    for(uint16_t k = 0; k + 1 < hid_descriptor_len; k++)
+	      if(hid_descriptor[k] == 0x85 && hid_descriptor[k + 1] == 0x11) dev->desc_has_11 = true;
+	    dev->pnp_done = false;
+	    dev->pnp_vid = dev->pnp_pid = dev->pnp_ver = 0;
+	    dev->rep_n01 = dev->rep_n11 = dev->rep_nother = 0;
+	    dev->last_len = 0;
 	    dev->battery_valid = false;
 
 	    // Bluetooth devices have a tendency to report mutliple report types. This happens less often with
@@ -418,26 +542,9 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	    } else {
 	      dev->up = true;
 	      menu_notify(MENU_EVENT_BLUETOOTH_CONNECTED);
-	      if(ds4) {
-	        // Over Bluetooth the type (VID/PID) is not asked for, so no button map was found and the buttons
-	        // came in descriptor order (Square was fire). Use the map the same controller gets over USB.
-	        const UsbGamepadMap *map = mcu_hw_find_gamepad_map(0x054c, 0x09cc, 0x0100);
-	        for(int i = 0; map && i < MAX_BT_HID_REPORTS; i++)
-	          if(dev->rep[i].type == REPORT_TYPE_JOYSTICK) {
-	            dev->rep[i].map = map;
-	            dev->rep[i].map_found = 1;
-	            dev->rep[i].map_checked = 1;
-	            bt_debugf("PS4 controller: using the '%s' button map", map->name);
-	          }
-	        ds4_set_lightbar(dev->hid_host_cid, 0x00, 0x00, 0x40);   // blue: visible proof it was heard
-	        // EXPERIMENT: Linux and the PS4 read the calibration (feature report 0x05 over Bluetooth) right
-	        // after connecting; the controller still hung up after ~2 s with only the light bar
-	        // now the same set-up as Bluepad32 (known to work with the DS4 on BTstack): the calibration
-	        // feature report 0x02 (it "starts" something when asked during the controller's
-	        // initialisation), then 0xA3 (firmware version) once 0x02 is in. With 0x05 it still hung up.
-	        uint8_t st = hid_host_send_get_report(dev->hid_host_cid, HID_REPORT_TYPE_FEATURE, 0x02);
-	        bt_debugf("PS4 controller: calibration (feature 0x02) requested, status 0x%02x", st);
-	      }
+	      if(ds4) ds4_setup(dev, 0x09cc);   // known from its descriptor at once (the second model, tested)
+	      // the Device ID record: the model for "bt info", and a DS4 the descriptor test missed is set up from it
+	      if(!pnp_busy) pnp_next();
 	    }
 
 	  } else {
@@ -468,6 +575,13 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	else {
 	  uint8_t const* data = hid_subevent_report_get_report(packet);
 	  uint16_t len = hid_subevent_report_get_report_len(packet);
+	  if(len >= 2 && data[0] == 0xa1) {   // for "bt info": which reports come, and the last one
+	    if(data[1] == 0x01) dev->rep_n01++; else if(data[1] == 0x11) dev->rep_n11++; else dev->rep_nother++;
+	    dev->last_id = data[1];
+	    dev->last_len = len - 2;
+	    memset(dev->last, 0, sizeof(dev->last));
+	    memcpy(dev->last, data + 2, (size_t)(len - 2) < sizeof(dev->last) ? (size_t)(len - 2) : sizeof(dev->last));
+	  }
 	  {
 	    uint32_t now = time_us_32();
 	    if(dev->st_n) {
@@ -862,6 +976,31 @@ void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), 
     cyw43_arch_lwip_end();
     snprintf(line, sizeof(line), "OK wifi pm 0x%06lx, result %d\r\n", (unsigned long)pm, r);
     out(ctx, line);
+  } else if(!strncmp(args, "info", 4)) {
+    /* what the Pico knows about each Bluetooth controller: what it identified, its model (Device ID record),
+       its descriptor, and which input reports arrive (for a controller that connects but gives no input) */
+    int n = 0;
+    for(int i = 0; i < MAX_BT_HID_DEVICES; i++) {
+      struct bt_hid_device_S *d = &bt_hid_device[i];
+      if(d->dev_state == DEV_UNUSED) continue;
+      n++;
+      snprintf(line, sizeof(line), "b%d %s %s, %s; device id %s%04x:%04x version %04x\r\n", i, bd_addr_to_str(d->bd_addr),
+               bt_type_name(d), d->up ? "connected" : "connecting", d->pnp_done ? "" : "(not read yet) ",
+               d->pnp_vid, d->pnp_pid, d->pnp_ver);
+      out(ctx, line);
+      snprintf(line, sizeof(line), "b%d descriptor %u bytes, report 0x11 %s; reports 0x01 %lu, 0x11 %lu, other %lu\r\n", i,
+               d->desc_len, d->desc_has_11 ? "declared" : "not declared", (unsigned long)d->rep_n01,
+               (unsigned long)d->rep_n11, (unsigned long)d->rep_nother);
+      out(ctx, line);
+      if(d->last_len) {
+        int k = snprintf(line, sizeof(line), "b%d last report 0x%02x, %u bytes:", i, d->last_id, d->last_len);
+        for(int j = 0; j < (int)sizeof(d->last) && j < d->last_len && k < (int)sizeof(line) - 4; j++)
+          k += snprintf(line + k, sizeof(line) - k, " %02x", d->last[j]);
+        snprintf(line + k, sizeof(line) - k, "\r\n");
+        out(ctx, line);
+      }
+    }
+    if(!n) out(ctx, "no Bluetooth controllers\r\n");
   } else if(!strncmp(args, "stats", 5)) {
     /* gaps between each Bluetooth controller's input reports since the last "bt stats", then cleared */
     uint32_t now = time_us_32();
@@ -887,5 +1026,5 @@ void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), 
     bt_mode_changes = 0;
     bt_since_us = now;
   } else
-    out(ctx, "usage: bt [list|scan|disconnect <id>|stats|adv on|off|discoverable on|off|qos <us>|poll <ms>|iovar <name> [v]|btcp <i> [v]|wifipm none|perf|aggr|<hex>]\r\n");
+    out(ctx, "usage: bt [list|info|scan|disconnect <id>|stats|adv on|off|discoverable on|off|qos <us>|poll <ms>|iovar <name> [v]|btcp <i> [v]|wifipm none|perf|aggr|<hex>]\r\n");
 }
