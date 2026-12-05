@@ -77,6 +77,22 @@ static uint32_t bt_since_us;              // when the stats were last cleared
 static uint32_t bt_qos_latency;           // the controller's answer to the last "bt qos" (us), and its status
 static uint8_t bt_qos_status = 0xff;
 
+/* WiFi/Bluetooth sharing of the one radio (amiga-tango, 2026-12-05). The CYW43439 time-shares its antenna
+   (btc_mode 1); with its default btc_params[8] = 45000 a PS4 controller's reports reached us in bunches with
+   50-130 ms pauses (taps uneven in Pinball Dreams; wired was steady). Measured on Amiga-1, controller still,
+   15 s each: 45000 -> longest gap 132 ms, ~300 gaps of 50-100 ms, ping 18 ms; 10000 -> 58 ms, 6, ping 41 ms,
+   no loss; 5000 -> 46 ms but ping 74 ms; btc_mode 0 (no sharing) -> 38 ms but 40% WiFi loss. The meaning of
+   [8] is undocumented (likely a WiFi period in us). User: "a vast improvement". "bt btcp 8 <v>" to retune. */
+#define BTC_PARAM8_US 10000
+static void bt_coex_apply(void) {
+  uint8_t buf[20] = "btc_params";
+  uint32_t idx = 8, val = BTC_PARAM8_US;
+  memcpy(buf + 11, &idx, 4);
+  memcpy(buf + 15, &val, 4);
+  int r = cyw43_ioctl(&cyw43_state, CYW43_IOCTL_SET_VAR, 19, buf, CYW43_ITF_STA);
+  bt_debugf("radio sharing: btc_params 8 = %lu, result %d", (unsigned long)val, r);
+}
+
 static btstack_packet_callback_registration_t hci_event_callback_registration;
 
 // SDP
@@ -155,8 +171,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
     case BTSTACK_EVENT_STATE:
       if (btstack_event_state_get_state(packet) == HCI_STATE_WORKING) {
 	bt_debugf("BTStack up and working");
-	// Stuff to be done if the stack is fully initialized may go here
-	// (e.g. scan for devices)
+	bt_coex_apply();
       }
       break;
 
