@@ -28,6 +28,8 @@
 #include "ble_link.h"
 #include <btstack.h>
 #include "pico/time.h"
+#include <stdlib.h>
+#include "pico/cyw43_arch.h"
 
 // #define  ENABLE_BTSTACK_LOGGING
 
@@ -63,6 +65,7 @@ static struct bt_hid_device_S {
   bool battery_valid;
   uint8_t battery_raw;         // DS4 status byte: level 0-10 (11 = full) in the low nibble, 0x10 = cable plugged in  
   // report timing for "bt stats" (2026-12-05: taps over Bluetooth arrived late and in bunches, wired was steady)
+  hci_con_handle_t con_handle; // the ACL link, for "bt qos"
   uint32_t st_last_us, st_n, st_max_us;
   uint32_t st_hist[7];         // gaps <5, <10, <20, <50, <100, <500, >=500 ms
 } bt_hid_device[MAX_BT_HID_DEVICES];
@@ -71,6 +74,8 @@ static uint32_t bt_mode_changes;          // HCI mode change events (active <-> 
 static uint8_t bt_last_mode;              // 0 active, 1 hold, 2 sniff
 static uint16_t bt_last_interval;         // in 0.625 ms slots
 static uint32_t bt_since_us;              // when the stats were last cleared
+static uint32_t bt_qos_latency;           // the controller's answer to the last "bt qos" (us), and its status
+static uint8_t bt_qos_status = 0xff;
 
 static btstack_packet_callback_registration_t hci_event_callback_registration;
 
@@ -220,6 +225,13 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
       }
       break;
       
+    case HCI_EVENT_QOS_SETUP_COMPLETE:
+      bt_qos_status = packet[2];
+      bt_qos_latency = little_endian_read_32(packet, 15);
+      bt_debugf("QoS on link 0x%04x: status 0x%02x, service %u, latency %lu us", little_endian_read_16(packet, 3),
+		bt_qos_status, packet[6], (unsigned long)bt_qos_latency);
+      break;
+
     case HCI_EVENT_MODE_CHANGE:
       bt_mode_changes++;
       bt_last_mode = hci_event_mode_change_get_mode(packet);
@@ -321,6 +333,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	  }
 
 	  dev->hid_host_cid = hid_subevent_connection_opened_get_hid_cid(packet);
+	  dev->con_handle = hid_subevent_connection_opened_get_con_handle(packet);
 	  bt_debugf("HID Host connected.");
 	}
       } break;
@@ -669,6 +682,20 @@ static const char *bt_type_name(const struct bt_hid_device_S *d) {
 
 static void bt_main_scan(void *ctx) { (void)ctx; if(!bt_scanning) bluetooth_scan(); }
 
+/* test switches for the Bluetooth timing (2026-12-05), all run on BTstack's thread */
+static void bt_main_adv(void *ctx) { gap_advertisements_enable((int)(intptr_t)ctx); }
+static void bt_main_discoverable(void *ctx) { gap_discoverable_control((int)(intptr_t)ctx); }
+static void bt_main_qos(void *ctx) {
+  uint32_t latency = (uint32_t)(uintptr_t)ctx;
+  for(int i = 0; i < MAX_BT_HID_DEVICES; i++) {
+    struct bt_hid_device_S *d = &bt_hid_device[i];
+    if(d->dev_state == DEV_UNUSED || !d->hid_host_cid) continue;
+    // guaranteed service: the controller then polls the link at least once per latency (Tpoll)
+    uint8_t st = hci_send_cmd(&hci_qos_setup, d->con_handle, 0, 0x02, 0, 0, latency, 0xffffffff);
+    bt_debugf("QoS setup %lu us on link 0x%04x: send status 0x%02x", (unsigned long)latency, d->con_handle, st);
+  }
+}
+
 static void bt_main_disconnect(void *ctx) {
   struct bt_hid_device_S *d = &bt_hid_device[(int)(intptr_t)ctx];
   if(d->dev_state != DEV_UNUSED && d->hid_host_cid) {
@@ -719,12 +746,43 @@ void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), 
     disc_reg.context = (void *)(intptr_t)i;
     btstack_run_loop_execute_on_main_thread(&disc_reg);
     out(ctx, "OK\r\n");
+  } else if(!strncmp(args, "adv ", 4) || !strncmp(args, "discoverable ", 13) || !strncmp(args, "qos ", 4)) {
+    static btstack_context_callback_registration_t knob_reg;
+    const char *v = strchr(args, ' ') + 1;
+    while(*v == ' ') v++;
+    if(args[0] == 'q') {
+      long us = strtol(v, NULL, 10);
+      if(us < 1250 || us > 1000000) { out(ctx, "ERROR: bt qos <latency us, 1250-1000000>\r\n"); return; }
+      knob_reg.callback = bt_main_qos;
+      knob_reg.context = (void *)(uintptr_t)us;
+    } else {
+      int on = !strncmp(v, "on", 2);
+      if(!on && strncmp(v, "off", 3)) { out(ctx, "ERROR: on or off\r\n"); return; }
+      knob_reg.callback = args[0] == 'a' ? bt_main_adv : bt_main_discoverable;
+      knob_reg.context = (void *)(intptr_t)on;
+    }
+    btstack_run_loop_execute_on_main_thread(&knob_reg);
+    out(ctx, "OK\r\n");
+  } else if(!strncmp(args, "wifipm ", 7)) {
+    const char *v = args + 7;
+    while(*v == ' ') v++;
+    uint32_t pm = !strncmp(v, "none", 4) ? CYW43_NONE_PM : !strncmp(v, "perf", 4) ? CYW43_PERFORMANCE_PM :
+                  !strncmp(v, "aggr", 4) ? CYW43_AGGRESSIVE_PM : (uint32_t)strtoul(v, NULL, 16);
+    cyw43_arch_lwip_begin();
+    int r = cyw43_wifi_pm(&cyw43_state, pm);
+    cyw43_arch_lwip_end();
+    snprintf(line, sizeof(line), "OK wifi pm 0x%06lx, result %d\r\n", (unsigned long)pm, r);
+    out(ctx, line);
   } else if(!strncmp(args, "stats", 5)) {
     /* gaps between each Bluetooth controller's input reports since the last "bt stats", then cleared */
     uint32_t now = time_us_32();
     snprintf(line, sizeof(line), "over %lu ms; mode changes %lu, last mode %u interval %u slots\r\n",
              (unsigned long)((now - bt_since_us) / 1000), (unsigned long)bt_mode_changes, bt_last_mode, bt_last_interval);
     out(ctx, line);
+    if(bt_qos_status != 0xff) {
+      snprintf(line, sizeof(line), "qos: status 0x%02x latency %lu us\r\n", bt_qos_status, (unsigned long)bt_qos_latency);
+      out(ctx, line);
+    }
     for(int i = 0; i < MAX_BT_HID_DEVICES; i++) {
       struct bt_hid_device_S *d = &bt_hid_device[i];
       if(d->dev_state == DEV_UNUSED) continue;
@@ -740,5 +798,5 @@ void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), 
     bt_mode_changes = 0;
     bt_since_us = now;
   } else
-    out(ctx, "usage: bt [list|scan|disconnect <id>|stats]\r\n");
+    out(ctx, "usage: bt [list|scan|disconnect <id>|stats|adv on|off|discoverable on|off|qos <us>|wifipm none|perf|aggr|<hex>]\r\n");
 }
