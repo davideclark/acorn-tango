@@ -82,15 +82,27 @@ static uint8_t bt_qos_status = 0xff;
    50-130 ms pauses (taps uneven in Pinball Dreams; wired was steady). Measured on Amiga-1, controller still,
    15 s each: 45000 -> longest gap 132 ms, ~300 gaps of 50-100 ms, ping 18 ms; 10000 -> 58 ms, 6, ping 41 ms,
    no loss; 5000 -> 46 ms but ping 74 ms; btc_mode 0 (no sharing) -> 38 ms but 40% WiFi loss. The meaning of
-   [8] is undocumented (likely a WiFi period in us). User: "a vast improvement". "bt btcp 8 <v>" to retune. */
-#define BTC_PARAM8_US 10000
-static void bt_coex_apply(void) {
+   [8] is undocumented (likely a WiFi period in us). User: "a vast improvement". "bt btcp 8 <v>" to retune.
+   Then measured in play: btc_mode 0 -> ~144 reports/s, 81 pauses over 100 ms (max 267 ms), WiFi 50% loss;
+   2500 -> ~200 reports/s, none over 100 ms (max 81 ms), WiFi no loss but ~90-140 ms. So: 2500 while a Bluetooth
+   controller is connected, the chip's own 45000 (full-speed WiFi) when none is. */
+#define BTC_PARAM8_PAD_US  2500
+#define BTC_PARAM8_IDLE_US 45000
+static void bt_coex_update(bool force) {
+  static uint32_t applied;
+  bool pad = false;
+  for(int i = 0; i < MAX_BT_HID_DEVICES; i++)
+    if(bt_hid_device[i].dev_state != DEV_UNUSED && bt_hid_device[i].hid_host_cid) pad = true;
+  uint32_t val = pad ? BTC_PARAM8_PAD_US : BTC_PARAM8_IDLE_US;
+  if(val == applied && !force) return;
   uint8_t buf[20] = "btc_params";
-  uint32_t idx = 8, val = BTC_PARAM8_US;
+  uint32_t idx = 8;
   memcpy(buf + 11, &idx, 4);
   memcpy(buf + 15, &val, 4);
   int r = cyw43_ioctl(&cyw43_state, CYW43_IOCTL_SET_VAR, 19, buf, CYW43_ITF_STA);
-  bt_debugf("radio sharing: btc_params 8 = %lu, result %d", (unsigned long)val, r);
+  if(!r) applied = val;
+  bt_debugf("radio sharing: btc_params 8 = %lu (%s), result %d", (unsigned long)val,
+            pad ? "Bluetooth controller connected" : "no Bluetooth controller", r);
 }
 
 static btstack_packet_callback_registration_t hci_event_callback_registration;
@@ -171,7 +183,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
     case BTSTACK_EVENT_STATE:
       if (btstack_event_state_get_state(packet) == HCI_STATE_WORKING) {
 	bt_debugf("BTStack up and working");
-	bt_coex_apply();
+	bt_coex_update(true);
       }
       break;
 
@@ -349,6 +361,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 
 	  dev->hid_host_cid = hid_subevent_connection_opened_get_hid_cid(packet);
 	  dev->con_handle = hid_subevent_connection_opened_get_con_handle(packet);
+	  bt_coex_update(false);           // a controller: Bluetooth gets more frequent turns
 	  bt_debugf("HID Host connected.");
 	}
       } break;
@@ -554,6 +567,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	  dev->hid_host_cid = 0;
 	  dev->up = false;
 	  dev->battery_valid = false;
+	  bt_coex_update(false);           // the last controller gone: WiFi gets its full share back
 
 	  menu_notify(MENU_EVENT_BLUETOOTH_DISCONNECTED);
 	}
