@@ -23,6 +23,11 @@
 #include <FreeRTOS.h>
 #include <task.h>
 #endif
+#ifdef ESP_PLATFORM
+#include <freertos/queue.h>
+#else
+#include <queue.h>
+#endif
 
 static void padmouse_release(uint8_t js_index);
 static void port_release(uint8_t js_index);
@@ -980,13 +985,46 @@ void hid_handle_event(void) {
    ------------------------------------------------------------------------------------------------------ */
 static uint32_t key_held[8];   // one bit per usage code 0-255
 
-static void key_send(uint8_t usage, bool down) {
+/* Keys go to the core at least KEY_GAP_MS apart. The core hands the Amiga its next key as soon as the game
+   reads the last one from the CIA, not after the game's handshake as a real keyboard waits: two key events
+   back to back (both flippers pressed or released in the same pad report) lost the second one in Pinball
+   Dreams, every time. A real keyboard never sends two keys that close together. Found 2026-12-05. */
+#define KEY_GAP_MS 20
+static QueueHandle_t key_queue = NULL;
+
+static void key_spi(uint8_t usage, bool down) {
   bool mod = usage >= 0xe0 && usage <= 0xe7;
   uint8_t code = mod ? (uint8_t)(usage - 0xe0) : usage;   // modifiers go by their bit number
   if(down) kbd_tx_hid_ps2_make(code, mod);
   else     kbd_tx_hid_ps2_break(code, mod);
-  if(down) key_held[usage >> 5] |=  (1u << (usage & 31));
+}
+
+static void key_task(__attribute__((unused)) void *p) {
+  uint16_t ev;
+  for(;;) {
+    if(xQueueReceive(key_queue, &ev, portMAX_DELAY) != pdTRUE) continue;
+    key_spi((uint8_t)ev, ev >> 8);
+    vTaskDelay(pdMS_TO_TICKS(KEY_GAP_MS));   // the next key waits; a lone key goes at once
+  }
+}
+
+static void key_send(uint8_t usage, bool down) {
+  if(down) key_held[usage >> 5] |=  (1u << (usage & 31));   // the state callers see changes now
   else     key_held[usage >> 5] &= ~(1u << (usage & 31));
+  if(!key_queue) {   // first key: start the sender (scheduler held so two tasks cannot both start one)
+    vTaskSuspendAll();
+    if(!key_queue) {
+      key_queue = xQueueCreate(32, sizeof(uint16_t));
+      if(key_queue && xTaskCreate(key_task, "keys", 256, NULL, tskIDLE_PRIORITY + 2, NULL) != pdPASS) {
+        vQueueDelete(key_queue);
+        key_queue = NULL;
+      }
+    }
+    xTaskResumeAll();
+  }
+  uint16_t ev = (uint16_t)(usage | (down ? 0x100 : 0));
+  if(!key_queue || xQueueSend(key_queue, &ev, 0) != pdTRUE)
+    key_spi(usage, down);   // no queue or it is full: send now rather than lose the key
 }
 
 int hid_key(uint8_t usage, int action) {
