@@ -97,6 +97,7 @@ add_executable(${PROJECT}
 	../wifi_ctl.c
 	../disks.c
 	../padmap.c
+	../favs.c
 	../whdlaunch.c
 	hangwatch.c
 	../hidkeys.c
