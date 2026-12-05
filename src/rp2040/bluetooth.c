@@ -682,6 +682,20 @@ static const char *bt_type_name(const struct bt_hid_device_S *d) {
 
 static void bt_main_scan(void *ctx) { (void)ctx; if(!bt_scanning) bluetooth_scan(); }
 
+/* "bt poll <ms>": ask the cyw43 driver to look at the chip every <ms>, as if its interrupt had come. Test for
+   Bluetooth reports that waited 50-100 ms: the driver only reads the chip on the WL_HOST_WAKE interrupt or its own
+   50 ms sleep check. 0 = off. */
+static volatile uint32_t bt_poll_ms;
+static TaskHandle_t bt_poll_task_handle;
+static void bt_poll_task(__attribute__((unused)) void *p) {
+  for(;;) {
+    uint32_t ms = bt_poll_ms;
+    if(!ms) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); continue; }
+    vTaskDelay(pdMS_TO_TICKS(ms) ? pdMS_TO_TICKS(ms) : 1);
+    if(bt_poll_ms && cyw43_poll) cyw43_schedule_internal_poll_dispatch(cyw43_poll);
+  }
+}
+
 /* test switches for the Bluetooth timing (2026-12-05), all run on BTstack's thread */
 static void bt_main_adv(void *ctx) { gap_advertisements_enable((int)(intptr_t)ctx); }
 static void bt_main_discoverable(void *ctx) { gap_discoverable_control((int)(intptr_t)ctx); }
@@ -763,6 +777,15 @@ void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), 
     }
     btstack_run_loop_execute_on_main_thread(&knob_reg);
     out(ctx, "OK\r\n");
+  } else if(!strncmp(args, "poll ", 5)) {
+    long ms = strtol(args + 5, NULL, 10);
+    if(ms < 0 || ms > 1000) { out(ctx, "ERROR: bt poll <ms, 0 = off>\r\n"); return; }
+    bt_poll_ms = (uint32_t)ms;
+    if(!bt_poll_task_handle)
+      xTaskCreate(bt_poll_task, "btpoll", 256, NULL, tskIDLE_PRIORITY + 3, &bt_poll_task_handle);
+    else
+      xTaskNotifyGive(bt_poll_task_handle);
+    out(ctx, "OK\r\n");
   } else if(!strncmp(args, "wifipm ", 7)) {
     const char *v = args + 7;
     while(*v == ' ') v++;
@@ -798,5 +821,5 @@ void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), 
     bt_mode_changes = 0;
     bt_since_us = now;
   } else
-    out(ctx, "usage: bt [list|scan|disconnect <id>|stats|adv on|off|discoverable on|off|qos <us>|wifipm none|perf|aggr|<hex>]\r\n");
+    out(ctx, "usage: bt [list|scan|disconnect <id>|stats|adv on|off|discoverable on|off|qos <us>|poll <ms>|wifipm none|perf|aggr|<hex>]\r\n");
 }
