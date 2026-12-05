@@ -843,6 +843,23 @@ int sdc_image_open(int drive, char *name) {
   strcat(fname, "/");
   strcat(fname, name);
 
+  // A floppy image already in another floppy drive is moved, not doubled (amiga-tango, 2026-12-05): one disk in two
+  // drives cannot happen on a real Amiga, and Shadow of the Beast II then stopped at "insert disk 2, fire when
+  // ready" (Play had put disk 2 in DF1, then disk 2 went into DF0 as well). The screens and the web launcher refused
+  // it already; the phone apps and the OSD did not, so the Pico, which every route goes through, sees to it.
+  // Drives 0-3 are DF0-DF3 (4 and 5 are the hard disks).
+  if(drive < 4) {
+    for(int d = 0; d < 4; d++) {
+      if(d == drive || !image_name[d] || !cwd[d]) continue;
+      if(strlen(cwd[d]) + 1 + strlen(image_name[d]) == strlen(fname) &&
+         !strncmp(fname, cwd[d], strlen(cwd[d])) && fname[strlen(cwd[d])] == '/' &&
+         !strcmp(fname + strlen(cwd[d]) + 1, image_name[d])) {
+        sdc_debugf("DRV %d: %s is in DF%d: ejected there first", drive, fname, d);
+        sdc_image_open(d, NULL);
+      }
+    }
+  }
+
   // check whether a drive is being mounted or if a rom image is being loaded
   if(drive < MAX_DRIVES) {
     sdc_lock();
