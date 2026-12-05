@@ -11,6 +11,7 @@
 #include "../menu.h"
 #include "../inifile.h"
 #include "../debug.h"
+#include "padmap.h"
 #include "../ftpd.h"
 #include "../telnetd.h"
 #include "../xml.h"
@@ -85,6 +86,7 @@ static void com_task(__attribute__((unused)) void *p ) {
     // user configure ones from the ini file. This will also
     // start rom image transfers if specified in the ini file
     sdc_mount_defaults();
+    padmap_boot();                    // a WHDLoad game's pad mapping again (amiga-tango)
 
     // finally run the ready action. This will usually get the core out of reset
     // On setups not using core configs, just release FPGA from reset

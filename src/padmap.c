@@ -20,6 +20,16 @@
  * Files: /sd/Launcher/padmaps/<section>-<number>.txt, one "<port>.<input>=<target>" per line.
  * "reset hold" (Play's first step) clears the live mapping: telnetd.c calls padmap_clear_all().
  *
+ * Without Play (2026-12-05): whenever a disk goes into DF0, however (OSD, "mount", the disks mounted at power-on),
+ * sdc.c calls padmap_disk_inserted(): the disk's file name is looked up in PADMAP_DIR/disks/<c>.txt (c = the
+ * name's first character in lower case, a-z or 0-9, else "_"; lines "<file name> TAB <section>/<number>", made on
+ * the PC by tools/make_padmap_disks.py from the catalogue, every game and demo disk) and that title's file is
+ * made live: a title without a file gives an empty mapping, so the last game's keys never carry over to the next.
+ * A disk not listed there (My disks, the WHDLoad launch disk) leaves the mapping as it is.
+ * "padmap load" (Play) also writes PADMAP_DIR/last.txt (the title, then DF0's file name or "-"); at power-on
+ * padmap_boot() loads that title again if DF0 still holds the same disk and nothing was found for it, which
+ * covers WHDLoad games (DF0 = the shared launch disk). Older Picos ignore both files.
+ *
  * The D-pad and the left stick: up/down/left/right are the D-pad, lup/ldown/lleft/lright the left stick. A port's
  * half that maps none of the stick inputs keeps the old meaning (up..right = both: hid.c merges them, the D-pad
  * first), so older files work as before; once it maps one, the two are apart and what is left unmapped of either
@@ -31,6 +41,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <ctype.h>
 
 #include "FreeRTOS.h"
 #include "semphr.h"
@@ -221,6 +232,10 @@ uint8_t padmap_mouse_buttons(uint8_t js_index, uint8_t btns) {
 /* ---- titles and files ---------------------------------------------------------------------------------- */
 
 /* "games/17" -> "/sd/Launcher/padmaps/games-17.txt"; false unless it is <letters>/<number> */
+#define DISKS_DIR  PADMAP_DIR "/disks"
+#define PIECE      4096
+#define LAST_FILE  PADMAP_DIR "/last.txt"
+
 static bool title_path(const char *title, char *path, size_t n) {
   const char *slash = strchr(title, '/');
   if(!slash || slash == title || slash - title > 12 || !slash[1] || strlen(slash + 1) > 6) return false;
@@ -288,7 +303,8 @@ static FRESULT write_file(const char *path, const mapping_t m) {
 
 /* reads a title's file into m (no file: an empty mapping); FR_OK or the error */
 static FRESULT read_file(const char *path, mapping_t m) {
-  static char text[FILE_MAX + 1];       /* the shell runs one command at a time */
+  char *text = pvPortMalloc(FILE_MAX + 1);   /* not static: the OSD and power-on load mappings too (disks.txt) */
+  if(!text) return FR_NOT_ENOUGH_CORE;
   FIL f;
   UINT got = 0;
   sdc_lock();
@@ -301,6 +317,7 @@ static FRESULT read_file(const char *path, mapping_t m) {
   if(r == FR_NO_FILE || r == FR_NO_PATH) { got = 0; r = FR_OK; }
   text[r == FR_OK ? got : 0] = '\0';
   parse_file(text, m, menu_bit());
+  vPortFree(text);
   return r;
 }
 
@@ -311,6 +328,127 @@ static FRESULT store_file(const char *path, const mapping_t m) {
   FRESULT r = f_unlink(path);
   sdc_unlock();
   return (r == FR_NO_FILE || r == FR_NO_PATH) ? FR_OK : r;
+}
+
+/* ---- loading without Play ------------------------------------------------------------------------------ */
+
+static const char *base_name(const char *p) {
+  const char *b = strrchr(p, '/');
+  return b ? b + 1 : p;
+}
+
+/* makes a title's file the live mapping; FR_OK or the read error. n: how many inputs it maps */
+static FRESULT load_live(const char *title, int *n) {
+  char path[96];
+  mapping_t m;
+  if(!title_path(title, path, sizeof(path))) return FR_INVALID_NAME;
+  FRESULT r = read_file(path, m);
+  if(r != FR_OK) return r;
+  pm_lock();
+  release_all_locked();
+  memcpy(live, m, sizeof(live));
+  snprintf(live_title, sizeof(live_title), "%s", title);
+  pm_unlock();
+  if(n) *n = count(m);
+  return FR_OK;
+}
+
+/* the title a disk belongs to, from its DISKS_DIR file (read in pieces, the card lock held only for each piece, so the
+   core's floppy reads are not held up while a long list is searched); false if not listed or no list */
+static bool disk_title(const char *disk, char *title, size_t tn) {
+  char path[sizeof(DISKS_DIR) + 8];
+  char c = (char)tolower((unsigned char)disk[0]);
+  snprintf(path, sizeof(path), DISKS_DIR "/%c.txt", ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) ? c : '_');
+  char *buf = pvPortMalloc(PIECE + 1);
+  if(!buf) return false;
+  bool found = false;
+  size_t dl = strlen(disk);
+  FSIZE_t pos = 0;
+  for(;;) {
+    FIL f;
+    UINT got = 0;
+    sdc_lock();
+    FRESULT r = f_open(&f, path, FA_READ);
+    if(r == FR_OK) {
+      r = f_lseek(&f, pos);
+      if(r == FR_OK) r = f_read(&f, buf, PIECE, &got);
+      f_close(&f);
+    }
+    sdc_unlock();
+    if(r != FR_OK || !got) break;
+    buf[got] = '\0';
+    /* the file's last piece: all of it; otherwise up to its last whole line (the rest comes in the next piece) */
+    char *end = got < PIECE ? buf + got : strrchr(buf, '\n');
+    if(!end) break;                  /* a line longer than the piece: not ours */
+    *end = '\0';
+    for(char *line = buf; line && line <= end; ) {
+      char *next = strchr(line, '\n');
+      if(next) *next++ = '\0';
+      char *tab = strchr(line, '\t');
+      if(tab && (size_t)(tab - line) == dl && !strncasecmp(line, disk, dl)) {
+        char *t = tab + 1, *cr = strchr(t, '\r');
+        if(cr) *cr = '\0';
+        snprintf(title, tn, "%s", t);
+        found = true;
+        break;
+      }
+      line = next;
+    }
+    if(found || got < PIECE) break;   /* found, or that was the end of the file */
+    pos += (FSIZE_t)(end - buf) + 1;
+  }
+  vPortFree(buf);
+  return found;
+}
+
+void padmap_disk_inserted(int drive, const char *path) {
+  if(drive != 0 || !path) return;
+  char title[sizeof(live_title)];
+  if(!disk_title(base_name(path), title, sizeof(title))) return;
+  int n = 0;
+  FRESULT r = load_live(title, &n);
+  printf("padmap: DF0 %s -> %s, %d mapped (%d)\r\n", base_name(path), title, n, (int)r);
+}
+
+/* remembered by "padmap load": the title and the disk in DF0 then */
+static void write_last(const char *title) {
+  char text[96];
+  const char *df0 = sdc_get_image_name(0);
+  int len = snprintf(text, sizeof(text), "%s\n%s\n", title, df0 ? base_name(df0) : "-");
+  FIL f;
+  UINT done;
+  sdc_lock();
+  if(f_open(&f, LAST_FILE, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK) {
+    f_write(&f, text, (UINT)len, &done);
+    f_close(&f);
+  }
+  sdc_unlock();
+}
+
+void padmap_boot(void) {
+  pm_lock();
+  bool have = live_title[0] != '\0';
+  pm_unlock();
+  if(have) return;                    /* DF0's disk named its title (disks/) */
+  char text[96];
+  FIL f;
+  UINT got = 0;
+  sdc_lock();
+  FRESULT r = f_open(&f, LAST_FILE, FA_READ);
+  if(r == FR_OK) {
+    r = f_read(&f, text, sizeof(text) - 1, &got);
+    f_close(&f);
+  }
+  sdc_unlock();
+  if(r != FR_OK || !got) return;
+  text[got] = '\0';
+  char title[sizeof(live_title)], disk[72];
+  if(sscanf(text, "%23[^\r\n]%*[\r\n]%71[^\r\n]", title, disk) != 2) return;
+  const char *df0 = sdc_get_image_name(0);
+  if(strcasecmp(disk, df0 ? base_name(df0) : "-")) return;    /* another disk now: not that game */
+  int n = 0;
+  r = load_live(title, &n);
+  printf("padmap: last title %s again (DF0 %s), %d mapped (%d)\r\n", title, disk, n, (int)r);
 }
 
 /* ---- the shell command ---------------------------------------------------------------------------------- */
@@ -433,14 +571,11 @@ void padmap_command(const char *args, padmap_out_fn out, void *ctx) {
     if(n != 2 || !title_path(w[0], path, sizeof(path))) { bad_title(out, ctx); return; }
     mapping_t m;
     if(!strcasecmp(verb, "load")) {
-      FRESULT r = read_file(path, m);
+      int nm = 0;
+      FRESULT r = load_live(w[0], &nm);
       if(r != FR_OK) { file_error("read", path, r, out, ctx); return; }
-      pm_lock();
-      release_all_locked();
-      memcpy(live, m, sizeof(live));
-      snprintf(live_title, sizeof(live_title), "%s", w[0]);
-      pm_unlock();
-      snprintf(line, sizeof(line), "OK %d mapped\r\n", count(m));
+      write_last(w[0]);
+      snprintf(line, sizeof(line), "OK %d mapped\r\n", nm);
     } else {
       pm_lock();
       memcpy(m, live, sizeof(m));

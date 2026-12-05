@@ -34,6 +34,7 @@
 // #define USE_FSEEK
 
 #include "debug.h"
+#include "padmap.h"
 #include "config.h"
 #include "mcu_hw.h"
 
@@ -930,6 +931,9 @@ int sdc_image_open(int drive, char *name) {
 
     // allow direct mapping if possible
     if(start_sector) sdc_image_enable_direct(drive, start_sector);
+
+    // the game in DF0 brings its pad mapping, however it was inserted (amiga-tango)
+    padmap_disk_inserted(drive, fname);
   } else if(drive < MAX_DRIVES+MAX_IMAGES) {
     char image = drive-MAX_DRIVES;
     

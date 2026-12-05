@@ -34,4 +34,12 @@ uint8_t padmap_mouse_buttons(uint8_t js_index, uint8_t btns);
 // hid.c: a pad went (disconnected) or the OSD took it over: lift the keys it holds
 void padmap_pad_release(uint8_t js_index);
 
+// sdc.c: a disk image went into a drive (path: its full path on the card); for DF0 the title it belongs to
+// (disks.txt on the card) has its mapping made live
+void padmap_disk_inserted(int drive, const char *path);
+
+// main.c, after the disks are mounted at power-on: the last title Play loaded, again, if DF0 still holds the
+// disk it had then and DF0's disk named no title itself
+void padmap_boot(void);
+
 #endif
