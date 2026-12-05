@@ -786,6 +786,43 @@ void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), 
     else
       xTaskNotifyGive(bt_poll_task_handle);
     out(ctx, "OK\r\n");
+  } else if(!strncmp(args, "iovar ", 6) || !strncmp(args, "btcp ", 5)) {
+    /* the radio chip's settings (Broadcom "iovars") as 32-bit numbers:
+       bt iovar <name> [<value>]     e.g. btc_mode (WiFi/Bluetooth sharing: 0 off, 1 full time-sharing, ...)
+       bt btcp <index> [<value>]     one of btc_params (the sharing's timings), by number */
+    bool btcp = args[0] == 'b';
+    const char *v = args + (btcp ? 5 : 6);
+    while(*v == ' ') v++;
+    char name[32];
+    int n = 0;
+    while(*v && *v != ' ' && n < (int)sizeof(name) - 1) name[n++] = *v++;
+    name[n] = 0;
+    while(*v == ' ') v++;
+    bool set = *v != 0;
+    uint32_t val = set ? (uint32_t)strtoul(v, NULL, 0) : 0;
+    uint8_t buf[64];
+    memset(buf, 0, sizeof(buf));
+    const char *iov = btcp ? "btc_params" : name;
+    size_t nl0 = strlen(iov) + 1, len;
+    memcpy(buf, iov, nl0);
+    if(btcp) {                       // btc_params: index, then (set) the value
+      uint32_t idx = (uint32_t)strtoul(name, NULL, 0);
+      memcpy(buf + nl0, &idx, 4);
+      if(set) memcpy(buf + nl0 + 4, &val, 4);
+      len = nl0 + (set ? 8 : 4);
+    } else {
+      if(set) memcpy(buf + nl0, &val, 4);
+      len = nl0 + 4;
+    }
+    int r;
+    if(set) r = cyw43_ioctl(&cyw43_state, CYW43_IOCTL_SET_VAR, len, buf, CYW43_ITF_STA);
+    else {
+      r = cyw43_ioctl(&cyw43_state, CYW43_IOCTL_GET_VAR, len < 8 ? 8 : len, buf, CYW43_ITF_STA);
+      memcpy(&val, buf, 4);          // the answer comes back at the start of the buffer
+    }
+    snprintf(line, sizeof(line), "%s %s%s%s = %lu (0x%lx), result %d\r\n", set ? "set" : "get", iov,
+             btcp ? " " : "", btcp ? name : "", (unsigned long)val, (unsigned long)val, r);
+    out(ctx, line);
   } else if(!strncmp(args, "wifipm ", 7)) {
     const char *v = args + 7;
     while(*v == ' ') v++;
@@ -821,5 +858,5 @@ void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), 
     bt_mode_changes = 0;
     bt_since_us = now;
   } else
-    out(ctx, "usage: bt [list|scan|disconnect <id>|stats|adv on|off|discoverable on|off|qos <us>|poll <ms>|wifipm none|perf|aggr|<hex>]\r\n");
+    out(ctx, "usage: bt [list|scan|disconnect <id>|stats|adv on|off|discoverable on|off|qos <us>|poll <ms>|iovar <name> [v]|btcp <i> [v]|wifipm none|perf|aggr|<hex>]\r\n");
 }
