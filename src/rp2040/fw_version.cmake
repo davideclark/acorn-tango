@@ -3,7 +3,7 @@
 # its contents change.
 set(V "unknown")
 if(GIT)
-  execute_process(COMMAND "${GIT}" describe --always --dirty --tags
+  execute_process(COMMAND "${GIT}" describe --always --dirty --tags --exclude "pre-*"
                   OUTPUT_VARIABLE V OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
   if(NOT V)
     set(V "unknown")
