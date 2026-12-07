@@ -19,6 +19,10 @@
  *   lib get <section>/<entry> <L>            the title's line, then "OK"
  *   lib put <section>/<entry> <L>|- <rev> <file>   takes incoming/<file> as the title's record ("-": a new title)
  *   lib remove <section>/<entry> <L> <rev>   takes the title out (and its pictures, pad mapping, favourite)
+ *   lib read <file> <offset> <count>         a piece (at most 768 bytes) of a file of the list, for the screens (no
+ *                                            FTP over Bluetooth): "DATA <offset> <n> <crc32 hex> <base64>", "OK <size>"
+ *   lib write <file> <offset> <base64>       at most 200 bytes into incoming/<file> (offset 0 starts it, else it must
+ *                                            be the size so far), for a screen's "lib put": "OK <size>"
  * put and remove answer "OK <version>", or "ERROR: CHANGED <rev>" when the title is not at the rev the client started
  * from (changed or removed on another device: the client reloads it), "ERROR: EXISTS <rev>" for a new title whose
  * number is taken.
@@ -706,6 +710,136 @@ free_all:
   if(vs) vPortFree(vs);
 }
 
+/* ---- reading and writing files over the shell (the screens: no FTP over Bluetooth) ---- */
+
+static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+static size_t b64_encode(const uint8_t *in, size_t n, char *out) {
+  size_t o = 0;
+  for(size_t i = 0; i < n; i += 3) {
+    uint32_t v = (uint32_t)in[i] << 16 | (i + 1 < n ? (uint32_t)in[i + 1] << 8 : 0) | (i + 2 < n ? in[i + 2] : 0);
+    out[o++] = B64[v >> 18 & 63];
+    out[o++] = B64[v >> 12 & 63];
+    out[o++] = i + 1 < n ? B64[v >> 6 & 63] : '=';
+    out[o++] = i + 2 < n ? B64[v & 63] : '=';
+  }
+  out[o] = '\0';
+  return o;
+}
+
+/* the bytes, or -1 if it is not base64 or does not fit */
+static int b64_decode(const char *in, uint8_t *out, size_t cap) {
+  size_t o = 0;
+  uint32_t v = 0;
+  int bits = 0;
+  for(; *in && *in != '=' && *in != '\r' && *in != '\n' && *in != ' '; in++) {
+    const char *p = strchr(B64, *in);
+    if(!p) return -1;
+    v = v << 6 | (uint32_t)(p - B64);
+    bits += 6;
+    if(bits >= 8) {
+      bits -= 8;
+      if(o >= cap) return -1;
+      out[o++] = (uint8_t)(v >> bits);
+    }
+  }
+  return (int)o;
+}
+
+static uint32_t crc32_of(const uint8_t *d, size_t n) {
+  uint32_t c = 0xffffffffu;
+  for(size_t i = 0; i < n; i++) {
+    c ^= d[i];
+    for(int k = 0; k < 8; k++) c = (c >> 1) ^ (0xedb88320u & (0u - (c & 1)));
+  }
+  return ~c;
+}
+
+/* a path inside the list: letters, digits, . _ - and /, no "..", not absolute */
+static bool good_rel(const char *p) {
+  if(!*p || *p == '/' || strstr(p, "..") || strlen(p) > 100) return false;
+  for(; *p; p++)
+    if(!isalnum((unsigned char)*p) && !strchr("._-/", *p)) return false;
+  return true;
+}
+
+#define READ_MAX 768
+
+static void cmd_read(const char *arg, lib_out_fn out, void *ctx) {
+  char rel[104];
+  unsigned long off, count;
+  if(sscanf(arg, "%103s %lu %lu", rel, &off, &count) != 3 || !good_rel(rel)) {
+    out(ctx, "usage: lib read <file in the list> <offset> <count>\r\n");
+    return;
+  }
+  if(count > READ_MAX) count = READ_MAX;
+  char path[PATH_MAX_];
+  snprintf(path, sizeof(path), LIB_DIR "/%s", rel);
+  uint8_t *data = pvPortMalloc(READ_MAX);
+  char *line = pvPortMalloc(READ_MAX * 4 / 3 + 64);
+  FIL f;
+  UINT got = 0;
+  unsigned long size = 0;
+  FRESULT r;
+  if(!data || !line) { out(ctx, "ERROR: out of memory\r\n"); goto done; }
+  sdc_lock();
+  r = f_open(&f, path, FA_READ);
+  if(r == FR_OK) {
+    size = (unsigned long)f_size(&f);
+    if(off < size) {
+      r = f_lseek(&f, off);
+      if(r == FR_OK) r = f_read(&f, data, (UINT)count, &got);
+    }
+    f_close(&f);
+  }
+  sdc_unlock();
+  if(r == FR_NO_FILE || r == FR_NO_PATH) { out(ctx, "ERROR: no such file\r\n"); goto done; }
+  if(r != FR_OK) { say(out, ctx, "ERROR: cannot read %s (%d)\r\n", rel, (int)r); goto done; }
+  if(got) {
+    int n = snprintf(line, 64, "DATA %lu %u %08lx ", off, (unsigned)got, (unsigned long)crc32_of(data, got));
+    b64_encode(data, got, line + n);
+    out(ctx, line);
+    out(ctx, "\r\n");
+  }
+  say(out, ctx, "OK %lu\r\n", size);
+done:
+  if(data) vPortFree(data);
+  if(line) vPortFree(line);
+}
+
+static void cmd_write(const char *arg, lib_out_fn out, void *ctx) {
+  char file[48];
+  unsigned long off;
+  int skip = 0;
+  if(sscanf(arg, "%47s %lu %n", file, &off, &skip) < 2 || strchr(file, '/') || file[0] == '.' || !good_rel(file)) {
+    out(ctx, "usage: lib write <file in incoming/> <offset> <base64>\r\n");
+    return;
+  }
+  uint8_t data[200];
+  int n = skip ? b64_decode(arg + skip, data, sizeof(data)) : 0;
+  if(n < 0) { out(ctx, "ERROR: not base64 (at most 200 bytes a piece)\r\n"); return; }
+  char path[PATH_MAX_];
+  snprintf(path, sizeof(path), LIB_DIR "/incoming/%s", file);
+  FIL f;
+  UINT done = 0;
+  unsigned long size = 0;
+  bool wrong = false;
+  sdc_lock();
+  f_mkdir(LIB_DIR "/incoming");
+  FRESULT r = f_open(&f, path, off == 0 ? (FA_CREATE_ALWAYS | FA_WRITE) : (FA_OPEN_APPEND | FA_WRITE));
+  if(r == FR_OK) {
+    size = (unsigned long)f_size(&f);
+    if(size != off) wrong = true;
+    else if(n) r = f_write(&f, data, (UINT)n, &done);
+    FRESULT c = f_close(&f);
+    if(r == FR_OK) r = c;
+  }
+  sdc_unlock();
+  if(wrong) say(out, ctx, "ERROR: incoming/%s is %lu bytes, not %lu\r\n", file, size, off);
+  else if(r != FR_OK) say(out, ctx, "ERROR: cannot write incoming/%s (%d)\r\n", file, (int)r);
+  else say(out, ctx, "OK %lu\r\n", off + (unsigned long)done);
+}
+
 void lib_command(const char *args, lib_out_fn out, void *ctx) {
   char verb[12] = "";
   int skip = 0;
@@ -717,8 +851,11 @@ void lib_command(const char *args, lib_out_fn out, void *ctx) {
   else if(!strcmp(verb, "get")) cmd_get(rest, out, ctx);
   else if(!strcmp(verb, "put")) cmd_put(rest, out, ctx);
   else if(!strcmp(verb, "remove")) cmd_remove(rest, out, ctx);
+  else if(!strcmp(verb, "read")) cmd_read(rest, out, ctx);
+  else if(!strcmp(verb, "write")) cmd_write(rest, out, ctx);
   else out(ctx, "usage: lib version | changes <version> | newentry <section> | get <section>/<number> <letter> |\r\n"
-                "  put <section>/<number> <letter>|- <rev> <file> | remove <section>/<number> <letter> <rev>\r\n");
+                "  put <section>/<number> <letter>|- <rev> <file> | remove <section>/<number> <letter> <rev> |\r\n"
+                "  read <file> <offset> <count> | write <file> <offset> <base64>\r\n");
 }
 
 /* ---- power-on ---- */
