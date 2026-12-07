@@ -12,6 +12,7 @@
 #include "../inifile.h"
 #include "../debug.h"
 #include "padmap.h"
+#include "lib.h"
 #include "../ftpd.h"
 #include "../telnetd.h"
 #include "../xml.h"
@@ -85,6 +86,7 @@ static void com_task(__attribute__((unused)) void *p ) {
     // open disk images, either defaults set in sdc_init or
     // user configure ones from the ini file. This will also
     // start rom image transfers if specified in the ini file
+    lib_boot();                       // the title list: finish a change a power cut interrupted (amiga-tango)
     sdc_mount_defaults();
     padmap_boot();                    // a WHDLoad game's pad mapping again (amiga-tango)
 

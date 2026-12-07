@@ -23,6 +23,7 @@
 #include "disks.h"
 #include "padmap.h"
 #include "favs.h"
+#include "lib.h"
 #include "whdlaunch.h"
 #include "hid.h"
 #include "sysctrl.h"
@@ -444,6 +445,13 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
             args++;
         args += strlen(verb);
         favs_command(args, tn_disks_out, (void *)(intptr_t)fd);
+    } else if (!strcasecmp(verb, "lib")) {
+        /* the master title list on the card, written only here (lib.c) */
+        const char *args = (const char *)command;
+        while (*args == ' ')
+            args++;
+        args += strlen(verb);
+        lib_command(args, tn_disks_out, (void *)(intptr_t)fd);
     } else if (!strcasecmp(verb, "whd")) {
         /* the WHDLoad launch floppy (whdlaunch.c): whd <drawer> <slave> [<arg>...] */
         const char *args = (const char *)command;

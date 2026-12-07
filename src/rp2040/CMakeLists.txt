@@ -98,6 +98,7 @@ add_executable(${PROJECT}
 	../disks.c
 	../padmap.c
 	../favs.c
+	../lib.c
 	../whdlaunch.c
 	hangwatch.c
 	../hidkeys.c

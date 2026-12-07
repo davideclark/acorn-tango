@@ -51,6 +51,7 @@
 #include "inifile.h"
 #include "padmap.h"
 #include "sdc.h"
+#include "lib.h"
 
 #define PADMAP_DIR    CARD_MOUNTPOINT "/Launcher/padmaps"
 #define MAX_PADS      8                 /* hid.c's joystick_map is 8 bits */
@@ -404,7 +405,9 @@ static bool disk_title(const char *disk, char *title, size_t tn) {
 void padmap_disk_inserted(int drive, const char *path) {
   if(drive != 0 || !path) return;
   char title[sizeof(live_title)];
-  if(!disk_title(base_name(path), title, sizeof(title))) return;
+  int found = lib_disk_title(path, title, sizeof(title));      /* the title list on the card */
+  if(found == 0) return;
+  if(found < 0 && !disk_title(base_name(path), title, sizeof(title))) return;   /* no list yet: the older index */
   int n = 0;
   FRESULT r = load_live(title, &n);
   printf("padmap: DF0 %s -> %s, %d mapped (%d)\r\n", base_name(path), title, n, (int)r);
