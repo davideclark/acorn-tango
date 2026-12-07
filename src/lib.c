@@ -839,11 +839,12 @@ int lib_disk_title(const char *path, char *title, size_t n) {
   if(!strncmp(rel, CARD_MOUNTPOINT "/", strlen(CARD_MOUNTPOINT) + 1)) rel += strlen(CARD_MOUNTPOINT) + 1;
   while(*rel == '/') rel++;
   const char *slash = strchr(rel, '/');
-  if(!slash) return 0;
   int sec = -1;
-  for(int i = 0; i < NSECTIONS; i++)
-    if(strlen(section_dirs[i]) == (size_t)(slash - rel) && !strncasecmp(rel, section_dirs[i], (size_t)(slash - rel)))
-      sec = i;
+  if(!slash) sec = section_index("workbench", 9);   /* a disk at the top of the card: a Workbench set-up's */
+  else
+    for(int i = 0; i < NSECTIONS; i++)
+      if(strlen(section_dirs[i]) == (size_t)(slash - rel) && !strncasecmp(rel, section_dirs[i], (size_t)(slash - rel)))
+        sec = i;
   if(sec < 0) return 0;
   char l = '_';
   if(strcmp(sections[sec], "workbench")) {
