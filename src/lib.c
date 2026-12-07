@@ -64,6 +64,20 @@ static const char *const section_dirs[] = { "Games", "Demos", "Utils", "Workbenc
 
 static SemaphoreHandle_t lock;      /* one change at a time (telnet and Bluetooth at once) */
 
+/* where a "lib put" spends its time, on the Pico's console (2026-12-07: a put took 4.5 s, a tiny write 1.5 s) */
+#if defined(PICO_RP2040) || defined(PICO_RP2350)
+static TickType_t lib_t[7];
+#define LIB_T(i) (lib_t[i] = xTaskGetTickCount())
+#define LIB_T_REPORT(path)                                                                                              \
+  printf("lib put %s: versions %lu ms, find %lu, write copy %lu, log %lu, replace %lu, version.txt %lu\r\n", path,     \
+         (unsigned long)pdTICKS_TO_MS(lib_t[1] - lib_t[0]), (unsigned long)pdTICKS_TO_MS(lib_t[2] - lib_t[1]),          \
+         (unsigned long)pdTICKS_TO_MS(lib_t[3] - lib_t[2]), (unsigned long)pdTICKS_TO_MS(lib_t[4] - lib_t[3]),          \
+         (unsigned long)pdTICKS_TO_MS(lib_t[5] - lib_t[4]), (unsigned long)pdTICKS_TO_MS(lib_t[6] - lib_t[5]))
+#else
+#define LIB_T(i) ((void)0)
+#define LIB_T_REPORT(path) ((void)0)
+#endif
+
 static void lib_lock(void) {
   if(!lock) {
     vTaskSuspendAll();
@@ -488,7 +502,12 @@ static void cmd_newentry(const char *arg, lib_out_fn out, void *ctx) {
     len += (size_t)snprintf(nt + len, SMALL_MAX - len, "%s %lu\n", s, n);
   }
   vPortFree(t);
+  LIB_T(0);
   r = given ? replace_small(NEXT_FILE, nt, len) : FR_OK;
+  LIB_T(1);
+#if defined(PICO_RP2040) || defined(PICO_RP2350)
+  printf("lib newentry: next.txt replaced in %lu ms\r\n", (unsigned long)pdTICKS_TO_MS(lib_t[1] - lib_t[0]));
+#endif
   vPortFree(nt);
   if(!given) say(out, ctx, "ERROR: %s is not in " NEXT_FILE "\r\n", name);
   else if(r != FR_OK) say(out, ctx, "ERROR: cannot write " NEXT_FILE " (%d)\r\n", (int)r);
@@ -574,6 +593,7 @@ static void cmd_put(const char *arg, lib_out_fn out, void *ctx) {
   char l_new = record_letter(buf);
   if(!l_new) { out(ctx, "ERROR: the record needs a \"folder\" (0, A..Z, or empty)\r\n"); goto free_all; }
 
+  LIB_T(0);
   lib_lock();
   r = versions_read(vs);
   if(r != FR_OK) {
@@ -581,6 +601,7 @@ static void cmd_put(const char *arg, lib_out_fn out, void *ctx) {
     say(out, ctx, "ERROR: cannot read " VERSION_FILE " (%d)\r\n", (int)r);
     goto free_all;
   }
+  LIB_T(1);
   char p_old[PATH_MAX_], p_new[PATH_MAX_];
   letter_path(p_new, sizeof(p_new), sec, l_new);
   letter_path(p_old, sizeof(p_old), sec, l_old == '-' ? l_new : l_old);
@@ -603,6 +624,7 @@ static void cmd_put(const char *arg, lib_out_fn out, void *ctx) {
       goto free_all;
     }
     bool moved = l_old != '-' && l_old != l_new;
+    LIB_T(2);
     sdc_lock();
     char dir[PATH_MAX_];
     snprintf(dir, sizeof(dir), LIB_DIR "/%s", sections[sec]);
@@ -614,6 +636,7 @@ static void cmd_put(const char *arg, lib_out_fn out, void *ctx) {
       if(r != FR_OK) drop_new(p_new);
     }
     if(r != FR_OK) { lib_unlock(); say(out, ctx, "ERROR: cannot write %s (%d)\r\n", p_new, (int)r); goto free_all; }
+    LIB_T(3);
     char logl[96];
     int ll = snprintf(logl, sizeof(logl), "%lu put %s/%c %lu\n", v, sections[sec], l_new, entry);
     if(moved) snprintf(logl + ll, sizeof(logl) - (size_t)ll, "%lu put %s/%c %lu\n", v, sections[sec], l_old, entry);
@@ -625,8 +648,10 @@ static void cmd_put(const char *arg, lib_out_fn out, void *ctx) {
       say(out, ctx, "ERROR: cannot write " LOG_FILE " (%d)\r\n", (int)r);
       goto free_all;
     }
+    LIB_T(4);
     r = commit(p_new);
     if(r == FR_OK && moved) r = commit(p_old);
+    LIB_T(5);
     char key[16];
     vs->version = v;
     snprintf(key, sizeof(key), "%s/%c", sections[sec], l_new);
@@ -634,6 +659,8 @@ static void cmd_put(const char *arg, lib_out_fn out, void *ctx) {
     if(moved) { snprintf(key, sizeof(key), "%s/%c", sections[sec], l_old); keys_set(vs, key, v); }
     FRESULT rv = versions_write(vs);
     lib_unlock();
+    LIB_T(6);
+    LIB_T_REPORT(p_new);
     if(r != FR_OK || rv != FR_OK) say(out, ctx, "ERROR: cannot replace %s (%d, %d)\r\n", p_new, (int)r, (int)rv);
     else say(out, ctx, "OK %lu\r\n", v);
   }
