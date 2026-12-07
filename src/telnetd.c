@@ -693,7 +693,7 @@ static void ble_poll(void)
  * on the Amiga. The BLE link is served on every pass too (it used to wait until no telnet client was connected, so an
  * open web launcher starved the screens' Bluetooth). A session that sends "quiet" gets no console messages mirrored
  * into it (the clients' replies were spoilt by them); a person's session mirrors the console as before. */
-#define TN_MAX_SESSIONS 3
+#define TN_MAX_SESSIONS 4
 
 typedef struct {
     int fd;                             /* -1: free */
