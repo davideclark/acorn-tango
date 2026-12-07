@@ -541,6 +541,7 @@ static void cmd_put(const char *arg, lib_out_fn out, void *ctx) {
   }
   char inpath[PATH_MAX_];
   snprintf(inpath, sizeof(inpath), LIB_DIR "/incoming/%s", file);
+  bool took = false;                    /* read: deleted at the end, taken or refused (a client uploads afresh) */
   char *buf = pvPortMalloc(LINE_MAX_ + 1), *line = pvPortMalloc(LINE_MAX_ + 1);
   versions_t *vs = pvPortMalloc(sizeof(versions_t));
   if(!buf || !line || !vs) { out(ctx, "ERROR: out of memory\r\n"); goto free_all; }
@@ -557,6 +558,7 @@ static void cmd_put(const char *arg, lib_out_fn out, void *ctx) {
   }
   sdc_unlock();
   if(r != FR_OK) { say(out, ctx, "ERROR: cannot read incoming/%s (%d)\r\n", file, (int)r); goto free_all; }
+  took = true;
   if(got == room) { out(ctx, "ERROR: the record is too long\r\n"); goto free_all; }
   while(got && (buf[got - 1] == '\n' || buf[got - 1] == '\r' || buf[got - 1] == ' ')) got--;
   buf[got] = '\0';
@@ -628,13 +630,15 @@ static void cmd_put(const char *arg, lib_out_fn out, void *ctx) {
     if(moved) { snprintf(key, sizeof(key), "%s/%c", sections[sec], l_old); keys_set(vs, key, v); }
     FRESULT rv = versions_write(vs);
     lib_unlock();
-    sdc_lock();
-    f_unlink(inpath);
-    sdc_unlock();
     if(r != FR_OK || rv != FR_OK) say(out, ctx, "ERROR: cannot replace %s (%d, %d)\r\n", p_new, (int)r, (int)rv);
     else say(out, ctx, "OK %lu\r\n", v);
   }
 free_all:
+  if(took) {
+    sdc_lock();
+    f_unlink(inpath);
+    sdc_unlock();
+  }
   if(buf) vPortFree(buf);
   if(line) vPortFree(line);
   if(vs) vPortFree(vs);
