@@ -19,7 +19,7 @@
  *   lib get <section>/<entry> <L>            the title's line, then "OK"
  *   lib put <section>/<entry> <L>|- <rev> <file>   takes incoming/<file> as the title's record ("-": a new title)
  *   lib remove <section>/<entry> <L> <rev>   takes the title out (and its pictures, pad mapping, favourite)
- *   lib read <file> <offset> <count>         a piece (at most 768 bytes) of a file of the list, for the screens (no
+ *   lib read <file> <offset> <count>         a piece (at most 3072 bytes) of a file of the list, for the screens (no
  *                                            FTP over Bluetooth): "DATA <offset> <n> <crc32 hex> <base64>", "OK <size>"
  *   lib write <file> <offset> <base64>       at most 200 bytes into incoming/<file> (offset 0 starts it, else it must
  *                                            be the size so far), for a screen's "lib put": "OK <size>"
@@ -763,7 +763,7 @@ static bool good_rel(const char *p) {
   return true;
 }
 
-#define READ_MAX 768
+#define READ_MAX 3072
 
 static void cmd_read(const char *arg, lib_out_fn out, void *ctx) {
   char rel[104];
