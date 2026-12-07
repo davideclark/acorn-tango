@@ -18,7 +18,7 @@
  * Increase this value if more concurrent client connections are required.
  */
 #ifndef MAX_CONCURRENT_CX_HINT
-#define MAX_CONCURRENT_CX_HINT      6
+#define MAX_CONCURRENT_CX_HINT      9      /* amiga-tango: 3 telnet sessions as well as FTP (was 6) */
 #endif
 
 #define NUM_SERVER_HINT             4
@@ -51,8 +51,8 @@
 #define TCP_SND_BUF                 (MAX_CONCURRENT_CX_HINT * TCP_MSS)
 #define TCP_SND_QUEUELEN            ((4 * (TCP_SND_BUF) + (TCP_MSS - 1)) / (TCP_MSS))
 #define TCP_LISTEN_BACKLOG          1
-#define MEMP_NUM_TCP_SEG            32
-#define MEMP_NUM_NETCONN            8
+#define MEMP_NUM_TCP_SEG            40     /* amiga-tango: >= TCP_SND_QUEUELEN (36 with 9 connections) */
+#define MEMP_NUM_NETCONN            12     /* amiga-tango: was 8 */
 #define MEMP_NUM_TCP_PCB            (MAX_CONCURRENT_CX_HINT)
 #define MEMP_NUM_TCP_PCB_LISTEN     (NUM_SERVER_HINT)
 

@@ -686,6 +686,192 @@ static void ble_poll(void)
 #define BLE_POLL() ((void)0)
 #endif
 
+#if defined(PICO_RP2040) || defined(PICO_RP2350)
+/* ---- several telnet sessions, one shell (amiga-tango, 2026-12-07) ---------
+ * Up to TN_MAX_SESSIONS clients at once (the web launcher, screens over WiFi, a person), all served from this one
+ * task: a command still runs to its end before the next, from whichever session, so two launches can never interleave
+ * on the Amiga. The BLE link is served on every pass too (it used to wait until no telnet client was connected, so an
+ * open web launcher starved the screens' Bluetooth). A session that sends "quiet" gets no console messages mirrored
+ * into it (the clients' replies were spoilt by them); a person's session mirrors the console as before. */
+#define TN_MAX_SESSIONS 3
+
+typedef struct {
+    int fd;                             /* -1: free */
+    uint8_t command[SHELL_COMMAND_LEN];
+    size_t len;
+    bool tcmd, topt, last_cr, quiet;
+    uint32_t tee_rd;                    /* this session's place in the console tee */
+} tn_session_t;
+
+static tn_session_t s_sess[TN_MAX_SESSIONS];
+
+static void tn_tee_state(void)
+{
+    bool up = false;
+    for (int i = 0; i < TN_MAX_SESSIONS; i++)
+        if (s_sess[i].fd >= 0 && !s_sess[i].quiet)
+            up = true;
+    s_client_up = up;
+}
+
+static void tn_close(tn_session_t *s)
+{
+    lwip_close(s->fd);
+    s->fd = -1;
+    tn_tee_state();
+    debugf("TELNET: CLIENT DISCONNECTED");
+}
+
+static void tn_open(int fd)
+{
+    tn_session_t *s = NULL;
+    for (int i = 0; i < TN_MAX_SESSIONS; i++)
+        if (s_sess[i].fd < 0) { s = &s_sess[i]; break; }
+    if (!s) {
+        s_peer_dead = false;
+        tn_puts(fd, "\r\nERROR: busy, too many telnet sessions\r\n");
+        lwip_close(fd);
+        return;
+    }
+    memset(s, 0, sizeof(*s));
+    s->fd = fd;
+    s_peer_dead = false;
+    static const uint8_t nego[] = { 255, 251, 1, 255, 251, 3, 255, 253, 3 };   /* WILL ECHO, WILL SGA, DO SGA */
+    tn_send(fd, nego, sizeof(nego));
+    tn_puts(fd, "\r\nMiSTle FPGA Companion monitor\r\ntype 'help' for commands\r\n> ");
+    xSemaphoreTake(s_tee_lock, portMAX_DELAY);
+    s->tee_rd = s_tee_wr;               /* mirror from here on */
+    xSemaphoreGive(s_tee_lock);
+    tn_tee_state();
+    debugf("TELNET: CLIENT CONNECTED");
+    if (s_peer_dead)
+        tn_close(s);
+}
+
+/* a whole line from this session */
+static void tn_line(tn_session_t *s)
+{
+    s->command[s->len] = '\0';
+    if (!strcasecmp((char *)s->command, "quiet")) {   /* no console messages in this session's replies */
+        s->quiet = true;
+        s->len = 0;
+        tn_tee_state();
+        tn_puts(s->fd, "\r\nOK quiet\r\n> ");
+        return;
+    }
+    pico_execute_command(s->fd, s->command, &s->len);
+}
+
+static void tn_input(tn_session_t *s)
+{
+    uint8_t in[64];
+    int r = lwip_recv(s->fd, in, sizeof(in), 0);
+    if (r <= 0) {                       /* closed, reset or keepalive-reaped */
+        tn_close(s);
+        return;
+    }
+    s_peer_dead = false;
+    for (int i = 0; i < r && !s_peer_dead; i++) {
+        uint8_t ch = in[i];
+        if (s->topt) {
+            s->topt = false;
+        } else if (s->tcmd) {
+            s->tcmd = false;
+            s->topt = ch >= 251 && ch <= 254;
+        } else if (ch == 255) {
+            s->tcmd = true;
+        } else if (ch == '\r' || ch == '\n') {
+            /* Telnet sends CRLF for Enter: the '\n' behind a '\r' is swallowed; a lone '\n' runs the line */
+            if (ch == '\n' && s->last_cr) {
+                s->last_cr = false;
+            } else {
+                s->last_cr = (ch == '\r');
+                tn_line(s);
+            }
+        } else if (ch == '\b' || ch == 127) {
+            if (s->len > 0) {
+                s->len--;
+                tn_puts(s->fd, "\b \b");
+            }
+        } else if (ch >= 32 && ch < 127 && s->len < sizeof(s->command) - 3) {
+            s->command[s->len++] = ch;
+            tn_send(s->fd, &ch, 1);     /* we announced WILL ECHO */
+        }
+    }
+    if (s_peer_dead)
+        tn_close(s);
+}
+
+static void tn_tee(tn_session_t *s)
+{
+    if (s->quiet)
+        return;
+    s_peer_dead = false;
+    for (;;) {
+        char out[128];
+        int len = 0;
+        xSemaphoreTake(s_tee_lock, portMAX_DELAY);
+        if (s_tee_wr - s->tee_rd > TEE_BUF_LEN)
+            s->tee_rd = s_tee_wr - TEE_BUF_LEN;          /* dropped */
+        while (s->tee_rd < s_tee_wr && len < (int)sizeof(out)) {
+            out[len++] = s_tee[s->tee_rd % TEE_BUF_LEN];
+            s->tee_rd++;
+        }
+        xSemaphoreGive(s_tee_lock);
+        if (!len)
+            break;
+        tn_send(s->fd, out, len);
+        if (s_peer_dead) {
+            tn_close(s);
+            return;
+        }
+    }
+}
+
+static void tn_serve(int lfd)
+{
+    for (int i = 0; i < TN_MAX_SESSIONS; i++)
+        s_sess[i].fd = -1;
+    for (;;) {
+        fd_set rs;
+        FD_ZERO(&rs);
+        FD_SET(lfd, &rs);
+        int maxfd = lfd;
+        for (int i = 0; i < TN_MAX_SESSIONS; i++)
+            if (s_sess[i].fd >= 0) {
+                FD_SET(s_sess[i].fd, &rs);
+                if (s_sess[i].fd > maxfd)
+                    maxfd = s_sess[i].fd;
+            }
+        struct timeval tv = { .tv_sec = 0, .tv_usec = 20 * 1000 };
+        int n = lwip_select(maxfd + 1, &rs, NULL, NULL, &tv);
+        if (n > 0) {
+            if (FD_ISSET(lfd, &rs)) {
+                int fd = lwip_accept(lfd, NULL, NULL);
+                if (fd >= 0) {
+                    /* a peer that vanishes without closing stops ACKing: sends time out instead of blocking */
+                    struct timeval stv = { .tv_sec = 3, .tv_usec = 0 };
+                    lwip_setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &stv, sizeof(stv));
+                    int one = 1, idle = 10, intvl = 5, cnt = 3;  /* keepalive reaps half-open idle sessions */
+                    lwip_setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+                    lwip_setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
+                    lwip_setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &intvl, sizeof(intvl));
+                    lwip_setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &cnt, sizeof(cnt));
+                    tn_open(fd);
+                }
+            }
+            for (int i = 0; i < TN_MAX_SESSIONS; i++)
+                if (s_sess[i].fd >= 0 && FD_ISSET(s_sess[i].fd, &rs))
+                    tn_input(&s_sess[i]);
+        }
+        for (int i = 0; i < TN_MAX_SESSIONS; i++)
+            if (s_sess[i].fd >= 0)
+                tn_tee(&s_sess[i]);
+        BLE_POLL();                     /* every pass: Bluetooth is never kept waiting by a telnet client */
+    }
+}
+#endif
+
 static void telnetd_thread(void *arg)
 {
     (void)arg;
@@ -721,8 +907,14 @@ static void telnetd_thread(void *arg)
 #endif
         return;
     }
+#if defined(PICO_RP2040) || defined(PICO_RP2350)
+    lwip_listen(lfd, TN_MAX_SESSIONS);
+    debugf("TELNET: LISTENING ON PORT 23 (%d sessions)", TN_MAX_SESSIONS);
+    tn_serve(lfd);                      /* never returns */
+#else
     lwip_listen(lfd, 1);
     debugf("TELNET: LISTENING ON PORT 23");
+#endif
 
     for (;;) {
 #ifdef ENABLE_BLE_LINK
