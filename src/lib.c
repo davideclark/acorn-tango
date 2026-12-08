@@ -19,6 +19,9 @@
  *   lib get <section>/<entry> <L>            the title's line, then "OK"
  *   lib put <section>/<entry> <L>|- <rev> <file>   takes incoming/<file> as the title's record ("-": a new title)
  *   lib remove <section>/<entry> <L> <rev>   takes the title out (and its pictures, pad mapping, favourite)
+ *   lib system <file> <rev>                  takes incoming/<file> as system.json (machines, Kickstarts, WHDLoad);
+ *                                            rev: version.txt's "system" line as the client read it (0: none yet);
+ *                                            logged "<v> set system 0", so "lib changes" lists "system"
  *   lib read <file> <offset> <count>         a piece (at most 3072 bytes) of a file of the list, for the screens (no
  *                                            FTP over Bluetooth): "DATA <offset> <n> <crc32 hex> <base64>", "OK <size>"
  *   lib write <file> <offset> <base64>       at most 200 bytes into incoming/<file> (offset 0 starts it, else it must
@@ -51,6 +54,7 @@
 #define VERSION_FILE  LIB_DIR "/version.txt"
 #define LOG_FILE      LIB_DIR "/changes.log"
 #define NEXT_FILE     LIB_DIR "/next.txt"
+#define SYSTEM_FILE   LIB_DIR "/system.json"
 #define PADMAP_DIR    CARD_MOUNTPOINT "/Launcher/padmaps"
 #define PIECE         4096
 #define LINE_MAX_     32768         /* one title's line; descriptions make some a few KB */
@@ -675,6 +679,80 @@ free_all:
   if(vs) vPortFree(vs);
 }
 
+/* "system": incoming/<file> becomes system.json (the machines, Kickstarts, WHDLoad set-up; 2026-12-08), at the version
+   of it the client started from: version.txt's "system" line, 0 if it was never changed through here. Logged as
+   "<v> set system 0", so a client's "lib changes" lists "system" and it reads the file again. */
+static void cmd_system(const char *arg, lib_out_fn out, void *ctx) {
+  char file[48];
+  unsigned long rev;
+  if(sscanf(arg, "%47s %lu", file, &rev) != 2 || strchr(file, '/') || strchr(file, '\\') || file[0] == '.') {
+    out(ctx, "usage: lib system <file in incoming/> <rev>\r\n");
+    return;
+  }
+  char inpath[PATH_MAX_];
+  snprintf(inpath, sizeof(inpath), LIB_DIR "/incoming/%s", file);
+  FRESULT r;
+  char *text = read_small(inpath, &r);
+  versions_t *vs = pvPortMalloc(sizeof(versions_t));
+  if(!text) { say(out, ctx, "ERROR: cannot read incoming/%s (%d)\r\n", file, (int)r); goto free_all; }
+  if(!vs) { out(ctx, "ERROR: out of memory\r\n"); goto free_all; }
+  size_t len = strlen(text);
+  if(len >= SMALL_MAX) { out(ctx, "ERROR: system.json is too long\r\n"); goto free_all; }
+  while(len && (text[len - 1] == '\n' || text[len - 1] == '\r' || text[len - 1] == ' ')) len--;
+  if(len < 2 || text[0] != '{' || text[len - 1] != '}' || !strstr(text, "\"format\"")) {
+    out(ctx, "ERROR: system.json must be a JSON object with a \"format\"\r\n");
+    goto free_all;
+  }
+  text[len++] = '\n';
+  lib_lock();
+  r = versions_read(vs);
+  if(r != FR_OK) { lib_unlock(); say(out, ctx, "ERROR: cannot read " VERSION_FILE " (%d)\r\n", (int)r); goto free_all; }
+  unsigned long now = 0;
+  for(int i = 0; i < vs->n; i++)
+    if(!strcmp(vs->k[i].key, "system")) now = vs->k[i].v;
+  if(now != rev) { lib_unlock(); say(out, ctx, "ERROR: CHANGED %lu\r\n", now); goto free_all; }
+  unsigned long v = vs->version + 1;
+  char tmp[PATH_MAX_];
+  snprintf(tmp, sizeof(tmp), "%s.new", SYSTEM_FILE);
+  FIL f;
+  UINT done = 0;
+  sdc_lock();
+  r = f_open(&f, tmp, FA_CREATE_ALWAYS | FA_WRITE);
+  if(r == FR_OK) {
+    r = f_write(&f, text, (UINT)len, &done);
+    FRESULT c = f_close(&f);
+    if(r == FR_OK && done != len) r = FR_DISK_ERR;
+    if(r == FR_OK) r = c;
+  }
+  if(r != FR_OK) f_unlink(tmp);
+  sdc_unlock();
+  if(r != FR_OK) { lib_unlock(); say(out, ctx, "ERROR: cannot write %s (%d)\r\n", tmp, (int)r); goto free_all; }
+  char logl[48];
+  snprintf(logl, sizeof(logl), "%lu set system 0\n", v);
+  r = log_append(logl);
+  if(r != FR_OK) {
+    drop_new(SYSTEM_FILE);
+    lib_unlock();
+    say(out, ctx, "ERROR: cannot write " LOG_FILE " (%d)\r\n", (int)r);
+    goto free_all;
+  }
+  r = commit(SYSTEM_FILE);
+  vs->version = v;
+  keys_set(vs, "system", v);
+  FRESULT rv = versions_write(vs);
+  lib_unlock();
+  if(r != FR_OK || rv != FR_OK) say(out, ctx, "ERROR: cannot replace system.json (%d, %d)\r\n", (int)r, (int)rv);
+  else say(out, ctx, "OK %lu\r\n", v);
+free_all:
+  if(text) {
+    vPortFree(text);
+    sdc_lock();
+    f_unlink(inpath);
+    sdc_unlock();
+  }
+  if(vs) vPortFree(vs);
+}
+
 static void cmd_remove(const char *arg, lib_out_fn out, void *ctx) {
   char title[24], ls[4], l;
   unsigned long rev, entry;
@@ -878,11 +956,12 @@ void lib_command(const char *args, lib_out_fn out, void *ctx) {
   else if(!strcmp(verb, "get")) cmd_get(rest, out, ctx);
   else if(!strcmp(verb, "put")) cmd_put(rest, out, ctx);
   else if(!strcmp(verb, "remove")) cmd_remove(rest, out, ctx);
+  else if(!strcmp(verb, "system")) cmd_system(rest, out, ctx);
   else if(!strcmp(verb, "read")) cmd_read(rest, out, ctx);
   else if(!strcmp(verb, "write")) cmd_write(rest, out, ctx);
   else out(ctx, "usage: lib version | changes <version> | newentry <section> | get <section>/<number> <letter> |\r\n"
                 "  put <section>/<number> <letter>|- <rev> <file> | remove <section>/<number> <letter> <rev> |\r\n"
-                "  read <file> <offset> <count> | write <file> <offset> <base64>\r\n");
+                "  system <file> <rev> | read <file> <offset> <count> | write <file> <offset> <base64>\r\n");
 }
 
 /* ---- power-on ---- */
@@ -923,6 +1002,7 @@ void lib_boot(void) {
   if(r != FR_OK) return;                         /* no list on this card */
   recover(VERSION_FILE);
   recover(NEXT_FILE);
+  recover(SYSTEM_FILE);
   char path[PATH_MAX_];
   for(int s = 0; s < NSECTIONS; s++) {
     char dir[64];
