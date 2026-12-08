@@ -17,6 +17,8 @@ typedef struct sdc_dir {
 
 int sdc_init(void);
 int sdc_image_open(int drive, char *name);
+// set while the shell holds the Amiga in reset ('reset hold'): a floppy swapped then needs no empty gap (see sdc.c)
+extern volatile int sdc_amiga_held;
 sdc_dir_entry_t *sdc_readdir(int drive, char *name, const char *exts);
 int sdc_handle_event(void);
 void sdc_lock(void);

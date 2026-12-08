@@ -279,10 +279,12 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
             tn_puts(fd, "OK\r\n");
         } else if (!strcasecmp(arg, "hold")) {
             sys_set_val('R', 1);
+            sdc_amiga_held = 1;   /* disks swapped now need no empty gap (sdc.c) */
             padmap_clear_all();   /* Play starts here: no game keeps the last one's pad mapping */
             tn_puts(fd, "OK\r\n");
         } else if (!strcasecmp(arg, "release")) {
             sys_set_val('R', 0);
+            sdc_amiga_held = 0;
             tn_puts(fd, "OK\r\n");
         } else {
             tn_puts(fd, "usage: reset [hold|release]\r\n");

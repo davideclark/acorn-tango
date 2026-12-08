@@ -793,8 +793,17 @@ bool sdc_check_for_pending_image_uploads(void) {
 }
 
 // open a drive or rom image
+// A floppy swapped for another while the Amiga runs is left empty this long first (amiga-tango, 2026-12-08): AmigaDOS
+// notices a new disk only after it has seen the drive empty, and it looks about every 2 seconds. Swapped at once, it
+// kept the old disk: Monkey Island 2 stayed at "insert disk 3" with disk 3 in DF1 (it asks AmigaDOS for its volume
+// "Monkey2 Disk 3"; ejected, 5 s, inserted: it carried on). Games with their own loaders never minded. Not while the
+// Amiga is held in reset (Play's mounts): nothing is running to notice, and Play would only get slower.
+#define SDC_SWAP_GAP_MS 3000
+volatile int sdc_amiga_held = 0;
+
 int sdc_image_open(int drive, char *name) {
   unsigned long start_sector = 0;
+  int had_floppy = 0;
 
   // tell the core first that the "disk" has been removed, so it stops
   // asking for sectors of the file that is closed below
@@ -807,6 +816,7 @@ int sdc_image_open(int drive, char *name) {
   // after the file had been cleared and thus never was released at all.
   sdc_lock();
   if(fil[drive].flag) {
+    had_floppy = drive < 4;
     sdc_debugf("%s %d: closing file '%s'", (drive < MAX_DRIVES)?"DRV":"IMG",
 	       (drive < MAX_DRIVES)?drive:(drive-MAX_DRIVES),
 	       image_name[drive]?image_name[drive]:"<unknown>");
@@ -836,6 +846,11 @@ int sdc_image_open(int drive, char *name) {
   
   // nothing to be inserted? Do nothing!
   if(!name) return 0;
+
+  if(had_floppy && !sdc_amiga_held) {
+    sdc_debugf("DRV %d: left empty %d ms so the Amiga sees the disk change", drive, SDC_SWAP_GAP_MS);
+    vTaskDelay(pdMS_TO_TICKS(SDC_SWAP_GAP_MS));
+  }
 
   // assemble full name incl. path
   char fname[strlen(cwd[drive]) + strlen(name) + 2];
