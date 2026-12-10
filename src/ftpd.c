@@ -32,6 +32,12 @@
 #include "sdc.h"
 
 #include "ftpd.h"
+#if defined(PICO_RP2040) || defined(PICO_RP2350)
+#include "bluetooth.h"
+#define WIFI_FIRST(on) bluetooth_wifi_first(on)   /* WiFi gets the radio while a client is connected */
+#else
+#define WIFI_FIRST(on)
+#endif
 
 #define FTP_PORT             21
 #if defined(PICO_RP2040)
@@ -674,7 +680,9 @@ static void session(ftps_t *fs)
 static void session_thread(void *arg)
 {
     ftps_t *fs = (ftps_t *)arg;
+    WIFI_FIRST(true);
     session(fs);
+    WIFI_FIRST(false);
     pasv_close(fs);
     lwip_close(fs->ctl);
     fs->ctl = -1;

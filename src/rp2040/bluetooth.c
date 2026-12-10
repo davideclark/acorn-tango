@@ -30,6 +30,8 @@
 #include "pico/time.h"
 #include <stdlib.h>
 #include "pico/cyw43_arch.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 // #define  ENABLE_BTSTACK_LOGGING
 
@@ -97,12 +99,17 @@ static uint8_t bt_qos_status = 0xff;
    controller is connected, the chip's own 45000 (full-speed WiFi) when none is. */
 #define BTC_PARAM8_PAD_US  2500
 #define BTC_PARAM8_IDLE_US 45000
+/* FTP sessions open now (bluetooth_wifi_first()). 2026-12-10, measured from a Mac with a PS4 pad connected (2500):
+   ping 489 ms average, 20% lost, an 880K FTP upload 38 s or timing out; pad off (45000): ping 25 ms, 7.3 s. So while
+   anything copies, WiFi gets the chip's own 45000 even with a pad; play (no FTP) keeps 2500. */
+static volatile int bt_wifi_first_count;
 static void bt_coex_update(bool force) {
   static uint32_t applied;
   bool pad = false;
   for(int i = 0; i < MAX_BT_HID_DEVICES; i++)
     if(bt_hid_device[i].dev_state != DEV_UNUSED && bt_hid_device[i].hid_host_cid) pad = true;
-  uint32_t val = pad ? BTC_PARAM8_PAD_US : BTC_PARAM8_IDLE_US;
+  bool ftp = bt_wifi_first_count > 0;
+  uint32_t val = pad && !ftp ? BTC_PARAM8_PAD_US : BTC_PARAM8_IDLE_US;
   if(val == applied && !force) return;
   uint8_t buf[20] = "btc_params";
   uint32_t idx = 8;
@@ -111,7 +118,21 @@ static void bt_coex_update(bool force) {
   int r = cyw43_ioctl(&cyw43_state, CYW43_IOCTL_SET_VAR, 19, buf, CYW43_ITF_STA);
   if(!r) applied = val;
   bt_debugf("radio sharing: btc_params 8 = %lu (%s), result %d", (unsigned long)val,
-            pad ? "Bluetooth controller connected" : "no Bluetooth controller", r);
+            ftp ? "FTP open: WiFi first" : pad ? "Bluetooth controller connected" : "no Bluetooth controller", r);
+}
+
+// applied on btstack's thread, where the pad events call bt_coex_update, so the chip is never set from two tasks
+static void bt_main_coex(void *context) {
+  (void)context;
+  bt_coex_update(false);
+}
+
+void bluetooth_wifi_first(bool on) {
+  static btstack_context_callback_registration_t coex_reg = { .callback = bt_main_coex };
+  taskENTER_CRITICAL();                                 // FTP sessions run in their own tasks
+  bt_wifi_first_count += on ? 1 : (bt_wifi_first_count > 0 ? -1 : 0);
+  taskEXIT_CRITICAL();
+  btstack_run_loop_execute_on_main_thread(&coex_reg);   // already queued: btstack keeps one (it reads the count then)
 }
 
 static btstack_packet_callback_registration_t hci_event_callback_registration;
