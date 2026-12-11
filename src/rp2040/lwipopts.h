@@ -34,7 +34,14 @@
 #define MEM_LIBC_MALLOC             0
 #endif
 #define MEM_ALIGNMENT               4
+#if defined(ENABLE_PPP_SERVER) && defined(PICO_RP2350) && PICO_RP2350
+// PPPoS takes a full size buffer for every frame it sends from this heap: the unsent data of a ftp download
+// to the ppp peer (TCP_SND_BUF in small segments) used it all up, after which nothing could be sent on any
+// interface (telnet closed, ftp gave no greeting; 2026-12-11). Same size as the PPP author's PPP_NEU rewrite.
+#define MEM_SIZE                    (24 * TCP_MSS)
+#else
 #define MEM_SIZE                    (MAX_CONCURRENT_CX_HINT * TCP_MSS)
+#endif
 #define MEMP_NUM_ARP_QUEUE          10
 #if defined(ENABLE_PPP_SERVER) && !(defined(PICO_RP2350) && PICO_RP2350)
 // RP2040 (Pico W) runs out of ram with the ppp server: lwIP's default pool size, about 12 kB less
@@ -98,7 +105,9 @@ struct pbuf;
 struct ip4_addr;
 struct netif *ppp_port_route(const struct ip4_addr *dest);
 int ppp_port_ip4_input(struct pbuf *p, struct netif *inp);
-#define LWIP_HOOK_IP4_ROUTE(dest)   ppp_port_route(dest)
+// _SRC is asked before lwIP looks at the interfaces' subnets, LWIP_HOOK_IP4_ROUTE only after them: the peer's
+// address in the wifi subnet went to the ppp link only because that netif comes first in lwIP's list (PPP_NEU)
+#define LWIP_HOOK_IP4_ROUTE_SRC(src, dest) ppp_port_route(dest)
 #define LWIP_HOOK_IP4_INPUT(p, inp) ppp_port_ip4_input(p, inp)
 #endif
 

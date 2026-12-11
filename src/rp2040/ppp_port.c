@@ -83,7 +83,7 @@ static u32_t ppp_out(ppp_pcb *pcb, const void *data, u32_t len, void *ctx) {
   uint32_t rd = __atomic_load_n(&tx_rd, __ATOMIC_ACQUIRE);
   if(len > TX_SIZE - (wr - rd)) {
     tx_drops++;
-    tx_blocked = true;
+    __atomic_store_n(&tx_blocked, true, __ATOMIC_RELEASE);
     return 0;   // lwIP reports ERR_IF: tcp keeps the segment queued, other packets are lost
   }
 
@@ -120,9 +120,21 @@ static void tx_thread(void *arg) {
       rd += n;
       __atomic_store_n(&tx_rd, rd, __ATOMIC_RELEASE);
 
-      // half empty again: let tcp send what was refused (try again at the next chunk if the mailbox is full)
-      if(tx_blocked && wr - rd <= TX_SIZE / 2 && tcpip_try_callback(tx_resume, NULL) == ERR_OK)
-        tx_blocked = false;
+      // half empty again: let tcp send what was refused (try again at the next chunk if the mailbox is full).
+      // The flag is cleared BEFORE the callback is posted: the tcpip thread runs at a higher priority, so
+      // tx_resume() can refill the ring, be refused and set the flag again before this task goes on; clearing
+      // it afterwards lost that, tcp was never told again and its refused segments waited for a retransmit
+      if(wr - rd <= TX_SIZE / 2 && __atomic_exchange_n(&tx_blocked, false, __ATOMIC_ACQ_REL) &&
+         tcpip_try_callback(tx_resume, NULL) != ERR_OK)
+        __atomic_store_n(&tx_blocked, true, __ATOMIC_RELEASE);
+    }
+
+    // ring empty and tcp still waiting (the mailbox was full at every chunk): keep trying, nothing else wakes it
+    for(int i = 0; i < 50 && __atomic_load_n(&tx_blocked, __ATOMIC_ACQUIRE); i++) {
+      if(__atomic_exchange_n(&tx_blocked, false, __ATOMIC_ACQ_REL) && tcpip_try_callback(tx_resume, NULL) != ERR_OK) {
+        __atomic_store_n(&tx_blocked, true, __ATOMIC_RELEASE);
+        vTaskDelay(pdMS_TO_TICKS(2));
+      }
     }
 
     // at most one report every 2 s, from here and not from the lwIP thread
@@ -478,7 +490,12 @@ int ppp_port_ip4_input(struct pbuf *p, struct netif *inp) {
   }
 #endif
   NETIF_FOREACH(n)                                   // addressed to the companion itself
-    if(ip4_addr_cmp(&dst, netif_ip4_addr(n))) return 0;
+    if(ip4_addr_cmp(&dst, netif_ip4_addr(n))) {
+      // the peer's window limited for the companion's own servers too (ftp, telnet): with the peer's full
+      // window a ftp download filled the tx ring far faster than the line empties it (2026-12-11, Roadshow wget)
+      if(inp == &ppp_netif) tcp_fixup(p, hl, len, true);
+      return 0;
+    }
 
   if(inp == &ppp_netif) {                            // peer -> lan or internet
     if(!ip4_addr_cmp(&ip->src, &peer_ip)) return 0;  // only its own address
