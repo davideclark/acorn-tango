@@ -10,6 +10,7 @@
 #include "mcu_hw.h"
 
 #include <string.h>  // for memcpy
+#include <stdlib.h>  // for abs
 #include "usb_controller_maps.h"
 #include "ps2helper.h"
 
@@ -287,8 +288,27 @@ static void port_release(uint8_t js_index) {
   if(moved) port_send(1, 0, 0x80, 0x80, 0);
 }
 
+// a report is logged only when a button or direction changes or a stick moves by more than
+// JOY_LOG_JITTER: a pad whose stick wobbles by one step (seen: X 81/82 at rest) sends reports
+// all the time, and a line for each one kept the MCU and the telnet console busy (amiga-tango)
+#define JOY_LOG_JITTER 2
+#define JOY_LOG_PADS   8
+
+static bool joystick_log_wanted(uint8_t index, uint8_t joy, uint8_t ax, uint8_t ay, uint8_t btn_extra) {
+  static uint8_t last[JOY_LOG_PADS][4];
+  static bool seen[JOY_LOG_PADS];
+  if(index >= JOY_LOG_PADS) return true;
+  uint8_t *l = last[index];
+  bool moved = abs((int)ax - l[2]) > JOY_LOG_JITTER || abs((int)ay - l[3]) > JOY_LOG_JITTER;
+  if(seen[index] && joy == l[0] && btn_extra == l[1] && !moved) return false;
+  seen[index] = true;
+  l[0] = joy; l[1] = btn_extra; l[2] = ax; l[3] = ay;
+  return true;
+}
+
 static void joystick_push(uint8_t index, uint8_t joy, uint8_t ax, uint8_t ay, uint8_t btn_extra, uint8_t dirs) {
-  usb_debugf("JOY%d: D %02x X %02x Y %02x EB %02x", index, joy, ax, ay, btn_extra);
+  if(joystick_log_wanted(index, joy, ax, ay, btn_extra))
+    usb_debugf("JOY%d: D %02x X %02x Y %02x EB %02x", index, joy, ax, ay, btn_extra);
 
   // check if there's a gamepad menu button enabled in the config
   if(inifile_config_has("menu", "gamepad_trigger")) {
