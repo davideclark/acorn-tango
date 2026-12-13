@@ -215,6 +215,59 @@ static bool option_value_valid(const config_menu_t *menu, unsigned char id, int 
     return false;
 }
 
+/* 'menu': every core option the launchers may set, one line each, tab separated:
+ *   <id> <tab> <submenu> <tab> <label> <tab> <reset: 1 if the OSD resets on a change> <tab> <value>=<label>|...
+ * A toggle is listed as 0=Off|1=On, a range as min..max. From the core's own menu (the flashed core), so a
+ * launcher's machine editor always offers what this core has. Ends with "end". */
+static void menu_print(int fd, const config_menu_t *menu, const char *where)
+{
+    char line[64];
+    for (const config_menu_entry_t *e = menu ? menu->entries : NULL; e; e = e->next) {
+        unsigned char id = 0;
+        const char *label = NULL;
+        const config_action_t *action = NULL;
+        switch (e->type) {
+        case CONFIG_MENU_ENTRY_MENU:
+            menu_print(fd, e->menu, e->menu->label ? e->menu->label : "");
+            continue;
+        case CONFIG_MENU_ENTRY_LIST:
+            id = e->list->id; label = e->list->label; action = e->list->action;
+            break;
+        case CONFIG_MENU_ENTRY_TOGGLE:
+            id = e->toggle->id; label = e->toggle->label; action = e->toggle->action;
+            break;
+        case CONFIG_MENU_ENTRY_RANGE:
+            id = e->range->id; label = e->range->label;
+            break;
+        default:
+            continue;
+        }
+        if (!id || id == 'R')
+            continue;
+        snprintf(line, sizeof(line), "%c\t", id);
+        tn_puts(fd, line);
+        tn_puts(fd, where);
+        tn_puts(fd, "\t");
+        tn_puts(fd, label ? label : "");
+        tn_puts(fd, action && action->name && !strcasecmp(action->name, "reset") ? "\t1\t" : "\t0\t");
+        if (e->type == CONFIG_MENU_ENTRY_LIST) {
+            for (const config_listentry_t *le = e->list->listentries; le; le = le->next) {
+                snprintf(line, sizeof(line), "%d=", le->value);
+                tn_puts(fd, line);
+                tn_puts(fd, le->label ? le->label : "");
+                if (le->next)
+                    tn_puts(fd, "|");
+            }
+        } else if (e->type == CONFIG_MENU_ENTRY_TOGGLE) {
+            tn_puts(fd, "0=Off|1=On");
+        } else {
+            snprintf(line, sizeof(line), "%d..%d", e->range->min, e->range->max);
+            tn_puts(fd, line);
+        }
+        tn_puts(fd, "\r\n");
+    }
+}
+
 static void pico_execute_command(int fd, uint8_t *command, size_t *length)
 {
     command[*length] = '\0';
@@ -322,6 +375,10 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
             menu_set_value((unsigned char)id, (int8_t)value);
             tn_puts(fd, "OK\r\n");
         }
+    } else if (!strcasecmp(verb, "menu")) {
+        if (cfg)
+            menu_print(fd, cfg->menu, "");
+        tn_puts(fd, "end\r\n");
     } else if (!strcasecmp(verb, "version")) {
         char line[96];
         snprintf(line, sizeof(line), "firmware: %s (built %s)\r\n",
