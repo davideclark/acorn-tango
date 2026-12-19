@@ -41,10 +41,18 @@ don't append) at each milestone.
   Flashed `release_11` `tang20k_nodebugger_pitube/multiboot_cores_and_roms.bin` (md5 812edebe...), read back identical,
   with the Pico in BOOTSEL and no joysticks. Result on HDMI: **"Acorn Electron 96K ... Electron MMFS SWRAM MM RH Plus 1
   BASIC"**. So the reconfig chain (Beeb -> Master -> Electron), the 135 MHz clock, HDMI, SDRAM and ROMs all work on
-  the shield. It lands on the Electron because `js_data` (pin 76) goes to the BL616 here, and its idle level reads as
-  jumpers = core 2. No keyboard yet (expected).
-- **Safety while it runs the release image:** the Pico must stay in BOOTSEL. Booted into its Amiga firmware it drives
-  pins 41/54/56 against the core's audio/I2S outputs.
+  the shield. Which core it lands on depends on how it started, because `js_data` (pin 76) goes to the BL616 here,
+  not to a Dock: after `openFPGALoader --reset` it read as jumpers = core 2 (Electron); after a real power-on it reads
+  all "off" = core 0, and the **Beeb** boots ("BBC Computer 32K ... Model B MMFS SWRAM MM BASIC"). No keyboard yet
+  (expected).
+- **Acorn-1's Pico flash erased (2026-12-19)** with Raspberry Pi's universal `flash_nuke.uf2` (md5 b85aa164..., in
+  git-ignored `downloads/pico/`). It now always comes up in BOOTSEL (checked after a power-cycle: RP2350 drive, serial
+  `98B507D04D7C9155`), so its pins stay inputs and the board is **safe to power-cycle** while it runs the release image.
+  Its Amiga firmware (`ble2b64`) and the name "Amiga-4" are gone. Phase 1 firmware goes on by copying the UF2 to D:.
+  (While it ran its Amiga firmware it drove pins 41/54/56 against the core's audio/I2S outputs.)
+- **Power: the PSU or USB, never both.** The shield ties the Pico's USB 5 V (VBUS) to the board's 5 V, so the user's PSU
+  and the PC's USB would be tied together. With the PSU, the USB cables come out; for work from the PC, the Pico's USB
+  powers the board (the Tang's USB can be in as well, both from the PC).
 - BL616 console: COM7, 115200, type slowly (^X then ^C, then Enter) or it ignores input. On 2026-12-19 something
   outside this session held COM7 after a replug (not the user's Python processes).
 
