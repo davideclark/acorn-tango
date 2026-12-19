@@ -1,6 +1,6 @@
 """Patch a copy of an upstream multiboot top level for the Amiga Tango shield (run by fpga/build_core.sh).
 
-  python3 patch_top.py <top.vhd> --off <generic,...> [--debug-leds]
+  python3 patch_top.py <top.vhd> --off <generic,...> [--clk <signal>=<Hz>] [--phi2 <signal>] [--core <bbc_micro_core.vhd>] [--debug-leds]
 
 Done to the build directory's copy only, never to the submodule. Upstream's own top stays the top module (an extra
 level of hierarchy above it breaks Gowin's SDRAM inference). Changes:
@@ -10,6 +10,9 @@ level of hierarchy above it breaks Gowin's SDRAM inference). Changes:
     wait for the Pico's settings
   * new ports for the Pico link and the DB9 ports, wired to acorn_tango_bridge
   * where upstream let go of one of those ports ('Z'), it now drives '1' (what the pull-up gave)
+  * the bridge runs on the clock named by --clk (default sys_clk=27000000; the Beeb and Master's sys_clk is 135 MHz)
+  * --core (Beeb, Master): the core's open-collector drive of the keyboard lines is taken out of the copied core (two
+    drivers inside the FPGA); its separate ps2_kbd_*_o outputs go to the bridge instead, which joins both ends
   * the generics named by --off are switched off: per core, the external co-processor (PiTube on the VGA pins),
     I2S, SPDIF and anything else that drives the removed pins (the Electron's I2C on the audio pins)
 """
@@ -40,9 +43,9 @@ BRIDGE = """
     led_pin <= LED_EXPR;   -- the LEDs are active low
 
     acorn_bridge : entity work.acorn_tango_bridge
-        generic map (CLK_HZ => 27_000_000, CORE_ID => G_CORE_ID)
+        generic map (CLK_HZ => BRIDGE_HZ, SYNC_JS => BRIDGE_SYNC, CORE_ID => G_CORE_ID)
         port map (
-            clk            => sys_clk,
+            clk            => BRIDGE_CLK,
             companion_ss   => companion_ss,
             companion_clk  => companion_clk,
             companion_din  => companion_din,
@@ -54,7 +57,7 @@ BRIDGE = """
             machine_reset  => acorn_machine_reset,
             ps2_clk        => ps2_clk,
             ps2_data       => ps2_data,
-            js_clk         => js_clk,
+HOST_PS2            js_clk         => js_clk,
             js_load_n      => js_load_n,
             js_data        => js_data,
             dbg            => acorn_dbg,
@@ -69,19 +72,29 @@ BRIDGE = """
 # 6 hard_reset_n, 5 mem_ready, 3 phi2, 2 btn1)
 DBG_UART = """
     acorn_dbg_uart : entity work.acorn_dbg_uart
-        generic map (CLK_HZ => 27_000_000)
+        generic map (CLK_HZ => BRIDGE_HZ)
         port map (
-            clk => sys_clk,
+            clk => BRIDGE_CLK,
             b   => "00" & acorn_dbg,
             s   => acorn_spi_count,
-            c   => powerup_reset_n & hard_reset_n & mem_ready & '0' & phi2 & btn1 & "00",
+            c   => powerup_reset_n & hard_reset_n & mem_ready & '0' & CORE_PHI2 & btn1 & "00",
             tx  => uart_tx_pin
         );
 
 """
 
 
-def main(path, generics_off, debug_leds=False):
+def patch_bbc_core(path):
+    s = open(path, encoding="latin-1", newline="").read()
+    for p in ("ps2_kbd_clk", "ps2_kbd_data"):
+        s, n = re.subn(rf"(\n\s*{p}\s*:\s*)inout", r"\1in   ", s)
+        s, m = re.subn(rf"\n\s*{p}\s*<=\s*'0' when[^;]*;", "", s)
+        if (n, m) != (1, 1):
+            sys.exit(f"{path}: {p} port/driver found {n}/{m} times")
+    open(path, "w", encoding="latin-1", newline="").write(s)
+
+
+def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi2", core=None):
     src = open(path, encoding="utf-8").read()
 
     ent_start = src.index("\nentity ")
@@ -165,6 +178,25 @@ def main(path, generics_off, debug_leds=False):
         WALK = ""
     bridge = BRIDGE.replace("LED_EXPR", led_expr) + WALK
     bridge += DBG_UART if debug_leds else "    uart_tx_pin <= uart_tx;\n\n"
+    host = ""
+    if core:
+        patch_bbc_core(core)
+        src, n = re.subn(r"(\n\s*)ps2_kbd_data\s*=>\s*ps2_data,",
+                         r"\g<0>\1ps2_kbd_clk_o   => ps2_host_clk,\1ps2_kbd_data_o  => ps2_host_data,", src)
+        if n != 1:
+            sys.exit("ps2_kbd_data mapping not found")
+        src = src.replace("    signal acorn_machine_reset : std_logic;",
+                          "    signal acorn_machine_reset : std_logic;\n    signal ps2_host_clk, ps2_host_data : std_logic;", 1)
+        host = ("            ps2_host_clk   => ps2_host_clk,\n"
+                "            ps2_host_data  => ps2_host_data,\n")
+    bridge = bridge.replace("HOST_PS2", host)
+    if "signal rtc_mgmt_we " in src and "IncludeAnalogJS" in generics_off:
+        # only the analogue joystick's I2C block drives these (the Dock's battery-backed CMOS RAM)
+        bridge += ("    rtc_mgmt_we <= '0';\n    rtc_mgmt_addr <= (others => '0');\n"
+                   "    rtc_mgmt_din <= (others => '0');\n\n")
+    clk_name, clk_hz = clk.split("=")
+    bridge = bridge.replace("BRIDGE_CLK", clk_name).replace("BRIDGE_HZ", clk_hz).replace("CORE_PHI2", phi2)
+    bridge = bridge.replace("BRIDGE_SYNC", "true" if core else "false")
     k = src.rindex("\nend architecture")
     src = src[:k] + "\n" + bridge + src[k + 1:]
 
@@ -175,4 +207,5 @@ def main(path, generics_off, debug_leds=False):
 if __name__ == "__main__":
     args = sys.argv[1:]
     off = args[args.index("--off") + 1].split(",") if "--off" in args else []
-    main(args[0], off, "--debug-leds" in args)
+    opt = lambda name, default: args[args.index(name) + 1] if name in args else default
+    main(args[0], off, "--debug-leds" in args, opt("--clk", "sys_clk=27000000"), opt("--phi2", "phi2"), opt("--core", None))

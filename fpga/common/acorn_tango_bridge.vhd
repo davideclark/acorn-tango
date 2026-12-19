@@ -17,6 +17,7 @@ use ieee.numeric_std.all;
 entity acorn_tango_bridge is
     generic (
         CLK_HZ  : integer := 27_000_000;
+        SYNC_JS : boolean := false;   -- see sr165_emu.vhd
         CORE_ID : integer := 0
     );
     port (
@@ -40,6 +41,8 @@ entity acorn_tango_bridge is
         machine_reset  : out std_logic;
         ps2_clk        : out std_logic;
         ps2_data       : out std_logic;
+        ps2_host_clk   : in  std_logic := '1';   -- what the core pulls low (Beeb, Master: they talk to the keyboard)
+        ps2_host_data  : in  std_logic := '1';
         js_clk         : in  std_logic;
         js_load_n      : in  std_logic;
         js_data        : out std_logic;
@@ -146,13 +149,15 @@ begin
             joystick1      => joy1
         );
 
-    kbd : entity work.ps2_dev_tx
+    kbd : entity work.ps2_dev
         generic map (CLK_HZ => CLK_HZ)
         port map (
             clk      => clk,
             byte     => kbd_byte,
             valid    => kbd_valid,
             take     => kbd_take,
+            host_clk  => ps2_host_clk,
+            host_data => ps2_host_data,
             ps2_clk  => ps2_clk,
             ps2_data => ps2_data
         );
@@ -180,7 +185,9 @@ begin
     sr_img <= jumper(2 downto 0) & acorn_js1 & jumper(5 downto 3) & acorn_js2 & '0';
 
     sr : entity work.sr165_emu
+        generic map (SYNC_JS => SYNC_JS)
         port map (
+            clk       => clk,
             js_clk    => js_clk,
             js_load_n => js_load_n,
             js_data   => js_data,

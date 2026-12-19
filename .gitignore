@@ -32,3 +32,4 @@
 
 # FPGA build output
 /fpga/out/
+__pycache__/

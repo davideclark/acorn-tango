@@ -12,7 +12,14 @@ library ieee;
 use ieee.std_logic_1164.all;
 
 entity sr165_emu is
+    generic (
+        -- true: js_clk belongs to clk's domain and its edges are picked up by clk (Beeb, Master: clocking from phi2 there
+        -- makes Gowin time it as a fast clock of its own). false: clocked by js_clk itself, whose half period at the
+        -- Electron's top speed is under two cycles of its 27 MHz clk.
+        SYNC_JS : boolean := false
+    );
     port (
+        clk       : in  std_logic;
         js_clk    : in  std_logic;
         js_load_n : in  std_logic;
         js_data   : out std_logic;
@@ -25,16 +32,37 @@ architecture rtl of sr165_emu is
 begin
     -- load is synchronous here: js_load_n is held low across a whole js_clk period, so one rising edge
     -- always falls inside it, and the first bit is out before the core's next falling-edge sample
-    process(js_clk)
-    begin
-        if rising_edge(js_clk) then
-            if js_load_n = '0' then
-                sr <= img;
-            else
-                sr <= sr(15 downto 0) & '1';
+    direct : if not SYNC_JS generate
+        process(js_clk)
+        begin
+            if rising_edge(js_clk) then
+                if js_load_n = '0' then
+                    sr <= img;
+                else
+                    sr <= sr(15 downto 0) & '1';
+                end if;
             end if;
-        end if;
-    end process;
+        end process;
+    end generate;
+
+    synced : if SYNC_JS generate
+        signal js_clk_s, js_clk_d : std_logic := '1';
+    begin
+        process(clk)
+        begin
+            if rising_edge(clk) then
+                js_clk_s <= js_clk;
+                js_clk_d <= js_clk_s;
+                if js_clk_s = '1' and js_clk_d = '0' then
+                    if js_load_n = '0' then
+                        sr <= img;
+                    else
+                        sr <= sr(15 downto 0) & '1';
+                    end if;
+                end if;
+            end if;
+        end process;
+    end generate;
 
     js_data <= sr(16);
 end architecture;

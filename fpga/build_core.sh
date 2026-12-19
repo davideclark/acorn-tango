@@ -26,10 +26,19 @@ GOWIN=${GOWIN:-$HOME/gowin-1.9.12.04}
 GOWIN_WIN=${GOWIN_WIN-/mnt/c/Gowin/Gowin_V1.9.11.03_Education_x64/IDE/bin/gw_sh.exe}
 FLAVOUR=tang20k_nodebugger_pitube
 
+clk=sys_clk=27000000; phi2=phi2; clocks=sys_clk   # the bridge's clock; the core's clocks, for the timing constraints
 case $core_name in
   # name     core id  project dir                                   root      next core's flash address
-  beeb)     core=0; dir=BeebFpga/src/gowin/tang20k;                 root=../../../../..; next=00100000 ;;
-  master)   core=1; dir=MasterFpga/src/gowin/tang20k;               root=../../../../..; next=00200000 ;;
+  beeb)     core=0; dir=BeebFpga/src/gowin/tang20k;                 root=../../../../..; next=00100000
+            top=../src/bbc_micro_tang20k.vhd
+            off=IncludeCoProExt,IncludeI2SAudio,IncludeSPDIFAudio,IncludeAnalogJS
+            clk=clock_48=48000000; phi2=ext_tube_phi2; clocks="clock_48 clock_27 clock_96"
+            bbc_core=../../../common/bbc_micro_core.vhd ;;
+  master)   core=1; dir=MasterFpga/src/gowin/tang20k;               root=../../../../..; next=00200000
+            top=../src/bbc_micro_tang20k.vhd
+            off=IncludeCoProExt,IncludeI2SAudio,IncludeSPDIFAudio,IncludeAnalogJS
+            clk=clock_48=48000000; phi2=ext_tube_phi2; clocks="clock_48 clock_27 clock_96"
+            bbc_core=../../../common/bbc_micro_core.vhd ;;
   electron) core=2; dir=ElectronFpga/gowin/ElectronFpga_TangNano20K; root=../../../..;    next=00300000
             top=../src/ElectronFpga_TangNano20K.vhd
             off=IncludeCoProExt,IncludeI2SAudio,IncludeSPDIFAudio ;;
@@ -79,7 +88,7 @@ if [ "$mode" != "--baseline" ]; then
   F=$REPO/fpga
   [ -n "${top:-}" ] || { echo "no acorn-tango support for $core_name yet" >&2; exit 1; }
   # upstream's top (our copy) gets the bridge; it stays the top module (docs/design.md)
-  python3 "$F/patch_top.py" "$top" --off "$off" ${DEBUG_LEDS:+--debug-leds} ${LED_WALK:+--led-walk}
+  python3 "$F/patch_top.py" "$top" --off "$off" --clk "$clk" --phi2 "$phi2" ${bbc_core:+--core "$bbc_core"} ${DEBUG_LEDS:+--debug-leds} ${LED_WALK:+--led-walk}
   # our pin file instead of upstream's
   sed -i "/type=\"file.cst\"/d" tang20k.gprj
   files=""
@@ -91,12 +100,12 @@ if [ "$mode" != "--baseline" ]; then
   sed -i "s#    </FileList>#${files}    </FileList>#" tang20k.gprj
   # SPDIF is switched off (its pin is the shield's): its clock no longer exists
   sed -i "/spdif_clk/d" src/board_timings.sdc
-  cat >> src/board_timings.sdc <<'SDC'
+  cat >> src/board_timings.sdc <<SDC
 
 // acorn-tango: the Pico's SPI clock (20 MHz), asynchronous to everything else (bytes cross by a synchroniser)
 create_clock -name companion_clk -period 50 -waveform {0 25} [get_ports {companion_clk}] -add
-set_clock_groups -asynchronous -group [get_clocks {companion_clk}] -group [get_clocks {sys_clk}]
-set_clock_groups -asynchronous -group [get_clocks {sys_clk}] -group [get_clocks {companion_clk}]
+set_clock_groups -asynchronous -group [get_clocks {companion_clk}] -group [get_clocks {$clocks}]
+set_clock_groups -asynchronous -group [get_clocks {$clocks}] -group [get_clocks {companion_clk}]
 SDC
   # (upstream already has "SSPI"/"MSPI" true = those dual-purpose pins used as ordinary I/O, as we need)
   suffix=""
