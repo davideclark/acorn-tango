@@ -26,3 +26,6 @@
 /toolchain/
 **/build-*/
 **/build/
+
+# Flash backups of the boards (copy to the NAS)
+/backups/

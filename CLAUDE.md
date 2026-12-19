@@ -32,12 +32,23 @@ don't append) at each milestone.
   changes yet. Its submodules (FreeRTOS x2, u8g2, tusb_xinput) are registered in the top-level `.gitmodules`.
 - Standalone Pico build checked 2026-12-19: `tools/build_pico.py --board pico2` fetched its own toolchain and built a
   valid UF2, the same size as amiga-tango's `ble2b66` (not flashed). The version string is this repo's `git describe`.
-- Acorn-1: still exactly as Amiga-4 (NanoMig v0.22, Pico `ble2b64` named "Amiga-4", 64 GB Amiga card). Not touched.
+- **Phase 0 done on Acorn-1 (2026-12-19).** Board identified first: Pico answered `name: Amiga-4` (`ble2b64`), Tang
+  core read back = `nanomig_v0.22-1-g9c75220+rtc.bin`. Whole 8 MB flash backed up to
+  `backups/acorn1-was-amiga4-flash-8MB-2026-12-19.bin` (md5 137b2406..., git-ignored: **copy to the NAS**).
+  MS5351 programmed and saved with hoglet67's `pll P0:35,1217,3125 D0@P0:32,96,125 D1@P0:36,0,1 D2@P0:6,346,625 O0@D0
+  O1@D1 O2@D2` + `pll_clk -s` (27 / 24.576 / 135 MHz). Before that all three outputs were **disabled** (at 27 MHz,
+  `P0/P1: 32,0,1`, `D0-2: 29,660213,1048575`), so NanoMig doesn't use them; to go back to Amiga, disable them again.
+  Flashed `release_11` `tang20k_nodebugger_pitube/multiboot_cores_and_roms.bin` (md5 812edebe...), read back identical,
+  with the Pico in BOOTSEL and no joysticks. Result on HDMI: **"Acorn Electron 96K ... Electron MMFS SWRAM MM RH Plus 1
+  BASIC"**. So the reconfig chain (Beeb -> Master -> Electron), the 135 MHz clock, HDMI, SDRAM and ROMs all work on
+  the shield. It lands on the Electron because `js_data` (pin 76) goes to the BL616 here, and its idle level reads as
+  jumpers = core 2. No keyboard yet (expected).
+- **Safety while it runs the release image:** the Pico must stay in BOOTSEL. Booted into its Amiga firmware it drives
+  pins 41/54/56 against the core's audio/I2S outputs.
+- BL616 console: COM7, 115200, type slowly (^X then ^C, then Enter) or it ignores input. On 2026-12-19 something
+  outside this session held COM7 after a replug (not the user's Python processes).
 
 ## To do
 
-1. Phase 0 board check on Acorn-1: back up its flash first, program the MS5351, flash the `release_11` image with the
-   joysticks unplugged and the Pico in BOOTSEL, separate SD card with the multiboot sample image. Expect the Beeb's
-   boot screen on HDMI.
-2. Phase 1: the Atom wrapper (`sr165_emu`, reset hold, MiSTle SPI, PS/2 keyboard device) and an Acorn core ID in
+1. Phase 1: the Atom wrapper (`sr165_emu`, reset hold, MiSTle SPI, PS/2 keyboard device) and an Acorn core ID in
    `pico/FPGA-Companion`. Rename the Pico to Acorn-1 when it gets our firmware.
