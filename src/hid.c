@@ -36,6 +36,8 @@ static void port_release(uint8_t js_index);
 // keep a map of joysticks to be able to report
 // them individually
 static uint8_t joystick_map = 0;
+// pads whose input does not count (the Bluetooth copy of a PS4 pad on the cable, hid_joystick_handover())
+static volatile uint8_t joystick_muted = 0;
 
 uint8_t hid_allocate_joystick(void) {
   uint8_t idx;
@@ -47,6 +49,7 @@ uint8_t hid_allocate_joystick(void) {
 
 void hid_release_joystick(uint8_t idx) {
   joystick_map &= ~(1<<idx);
+  joystick_muted &= ~(1<<idx);
   usb_debugf("Releasing joystick %d (map = %02x)", idx, joystick_map);
   padmouse_release(idx);
   padmap_pad_release(idx);   // keys a mapped button held
@@ -252,6 +255,10 @@ uint8_t hid_joystick_port(uint8_t js_index, uint8_t joy) {
   uint8_t port = NO_JOYSTICK;
   bool claimed = false;
   taskENTER_CRITICAL();
+  if(js_index < 8 && (joystick_muted & (1 << js_index))) {   // the same pad counts on its other link
+    taskEXIT_CRITICAL();
+    return NO_JOYSTICK;
+  }
   for(uint8_t p = 0; p < 2; p++)
     if(port_owner[p] == js_index) port = p;
   if(port == NO_JOYSTICK && joy)
@@ -265,6 +272,31 @@ uint8_t hid_joystick_port(uint8_t js_index, uint8_t joy) {
   taskEXIT_CRITICAL();
   if(claimed) usb_debugf("joystick %d takes Amiga port %d", js_index, port == 0 ? 2 : 1);
   return port;
+}
+
+/* One PS4 pad on the cable and on Bluetooth at once (amiga-tango, 2026-12-19, docs/pad-cable-and-bluetooth-spec-
+   2026-12-19.md): the cable wins. "from" is the copy that stops counting (muted), "to" the one that takes over; the
+   Amiga port "from" held goes to "to" as it is, so the other player's pad does not move. Nothing stays held. */
+void hid_joystick_handover(uint8_t from, uint8_t to) {
+  int port = -1;
+  taskENTER_CRITICAL();
+  if(from < 8) joystick_muted |= (1 << from);
+  if(to < 8) joystick_muted &= ~(1 << to);
+  bool to_has = port_owner[0] == to || port_owner[1] == to;
+  for(int p = 0; p < 2; p++)
+    if(port_owner[p] == from) {
+      port_owner[p] = to_has ? NO_JOYSTICK : to;   // "to" with a port already: keeps its own, this one is freed
+      port = p;
+    }
+  taskEXIT_CRITICAL();
+  padmouse_release(from);
+  padmap_pad_release(from);
+  if(port < 0) {
+    usb_debugf("joystick %d hands over to joystick %d (no Amiga port held)", from, to);
+    return;
+  }
+  usb_debugf("joystick %d hands Amiga port %d over to joystick %d", from, port == 0 ? 2 : 1, to);
+  port_send((uint8_t)port, 0, 0x80, 0x80, 0);
 }
 
 static void port_release(uint8_t js_index) {

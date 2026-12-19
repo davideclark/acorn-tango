@@ -17,4 +17,14 @@ void bluetooth_wifi_first(bool on);
 // the USB controllers for "bt list" (mcu_hw.c): writes "pad u<n> usb ..." lines, returns how many
 int mcu_hw_usb_pad_list(void (*out)(void *ctx, const char *s), void *ctx);
 
+/* A PS4 pad on the cable and on Bluetooth at once counts once: the cable wins (docs/pad-cable-and-bluetooth-spec-
+   2026-12-19.md). Matched by the pad's Bluetooth address (bd_addr_t order), which it gives over USB. */
+// the cable in (USB task): marks the connected Bluetooth pad with this address as on the cable of USB pad usb_idx;
+// returns its joystick index (*bt_idx its b<n>), NO_JOYSTICK if that pad is not on Bluetooth
+uint8_t bluetooth_pad_cable_in(const uint8_t addr[6], int usb_idx, int *bt_idx);
+// the cable out (USB task): unmarks the Bluetooth pad on USB pad usb_idx's cable, returns its joystick index or NO_JOYSTICK
+uint8_t bluetooth_pad_cable_out(int usb_idx, int *bt_idx);
+// a Bluetooth pad connecting (mcu_hw.c): the USB pad with this Bluetooth address, NO_JOYSTICK if none
+uint8_t mcu_hw_usb_pad_by_bt_addr(const uint8_t addr[6], int *usb_idx);
+
 #endif // _BLUETOOTH_H

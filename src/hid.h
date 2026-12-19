@@ -60,4 +60,8 @@ int hid_key_release_all(void);   // lifts every held key, returns how many
 // NO_JOYSTICK if it has none (yet)
 uint8_t hid_joystick_port(uint8_t js_index, uint8_t joy);
 
+// the same pad on two links (a PS4 pad on the cable and Bluetooth): "from" stops counting, "to" counts and gets
+// the Amiga port "from" had
+void hid_joystick_handover(uint8_t from, uint8_t to);
+
 #endif // _HID_H

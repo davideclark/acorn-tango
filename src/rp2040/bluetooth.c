@@ -66,6 +66,7 @@ static struct bt_hid_device_S {
   bool up;                     // descriptor parsed, reports flowing (for "bt list")
   bool battery_valid;
   uint8_t battery_raw;         // DS4 status byte: level 0-10 (11 = full) in the low nibble, 0x10 = cable plugged in  
+  volatile int8_t on_cable;    // the same pad is USB pad u<n> too: its input here is ignored (the cable wins); -1 not
   // report timing for "bt stats" (2026-12-05: taps over Bluetooth arrived late and in bunches, wired was steady)
   hci_con_handle_t con_handle; // the ACL link, for "bt qos"
   // for "bt info" and the model check (2026-12-05: Steve's first-model DS4, CUH-ZCT1, showed as "Gamepad" with
@@ -346,7 +347,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	for(int i=0;i<MAX_BT_HID_DEVICES;i++) {
 	  if(bt_hid_device[i].dev_state == DEV_UNUSED) {
 	    memcpy(bt_hid_device[i].bd_addr, event_addr, 6);
-	    bt_hid_device[i].dev_state = DEV_DETECTED; bt_hid_device[i].ds4 = false;
+	    bt_hid_device[i].dev_state = DEV_DETECTED; bt_hid_device[i].ds4 = false; bt_hid_device[i].on_cable = -1;
 
 	    gap_inquiry_stop();
 	    return;
@@ -462,7 +463,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	for(int i=0;i<MAX_BT_HID_DEVICES&&!dev;i++) {
 	  if(bt_hid_device[i].dev_state == DEV_UNUSED) {
 	    dev = &bt_hid_device[i];
-	    dev->dev_state = DEV_DETECTED; dev->ds4 = false;
+	    dev->dev_state = DEV_DETECTED; dev->ds4 = false; dev->on_cable = -1;
 	    dev->hid_host_cid = hid_cid;
 	    hid_subevent_incoming_connection_get_address(packet, dev->bd_addr);
 	  }
@@ -533,6 +534,7 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	    dev->rep_n01 = dev->rep_n11 = dev->rep_nother = 0;
 	    dev->last_len = 0;
 	    dev->battery_valid = false;
+	    dev->on_cable = -1;
 
 	    // Bluetooth devices have a tendency to report mutliple report types. This happens less often with
 	    // USB devices as these can have multiple interfaces and can expose different capabilities that way.
@@ -561,6 +563,15 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	      // report parsing failed, reject device
 	      hid_host_disconnect(dev->hid_host_cid);
 	    } else {
+	      // the same pad already on the cable (it gave its address over USB): its input here does not count
+	      int usb = -1;
+	      uint8_t usb_js = mcu_hw_usb_pad_by_bt_addr(dev->bd_addr, &usb);
+	      if(usb_js != NO_JOYSTICK) {
+	        for(int i = 0; i < MAX_BT_HID_REPORTS; i++)
+	          if(dev->rep[i].type == REPORT_TYPE_JOYSTICK) hid_joystick_handover(dev->state[i].joystick.js_index, usb_js);
+	        dev->on_cable = usb;
+	        bt_debugf("b%d is u%d's pad (%s): the cable wins", (int)(dev - bt_hid_device), usb, bd_addr_to_str(dev->bd_addr));
+	      }
 	      dev->up = true;
 	      menu_notify(MENU_EVENT_BLUETOOTH_CONNECTED);
 	      if(ds4) ds4_setup(dev, 0x09cc);   // known from its descriptor at once (the second model, tested)
@@ -633,6 +644,8 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	    data = ds4_basic; len = sizeof(ds4_basic);
 	  }
 	  
+	  if(dev->on_cable >= 0) break;   // the same pad on the cable counts there (battery and counters above still kept)
+
 	  if(data[0] == 0xa1) {	   // report type: "input report"
 	    data++; len--;         // skip report type
 	    
@@ -702,6 +715,8 @@ static void packet_handler (uint8_t packet_type, uint16_t channel, uint8_t *pack
 	  dev->hid_host_cid = 0;
 	  dev->up = false;
 	  dev->battery_valid = false;
+	  if(dev->on_cable >= 0) bt_debugf("b%d left Bluetooth while on the cable (u%d)", (int)(dev - bt_hid_device), dev->on_cable);
+	  dev->on_cable = -1;
 	  bt_coex_update(false);           // the last controller gone: WiFi gets its full share back
 
 	  menu_notify(MENU_EVENT_BLUETOOTH_DISCONNECTED);
@@ -754,7 +769,7 @@ void bluetooth_init(void) {
   bt_debugf("init");
 
   for(int i=0;i<MAX_BT_HID_DEVICES;i++)
-    bt_hid_device[i].dev_state = DEV_UNUSED;
+  { bt_hid_device[i].dev_state = DEV_UNUSED; bt_hid_device[i].on_cable = -1; }
 
 #ifdef ENABLE_BTSTACK_LOGGING
   hci_dump_init(&hci_dump_impl);
@@ -844,6 +859,37 @@ static const char *bt_type_name(const struct bt_hid_device_S *d) {
   }
 }
 
+/* A PS4 pad on the cable and on Bluetooth (docs/pad-cable-and-bluetooth-spec-2026-12-19.md), called from the USB
+   task: only on_cable is written here; the port moves in hid_joystick_handover(). */
+uint8_t bluetooth_pad_cable_in(const uint8_t addr[6], int usb_idx, int *bt_idx) {
+  for(int i = 0; i < MAX_BT_HID_DEVICES; i++) {
+    struct bt_hid_device_S *d = &bt_hid_device[i];
+    if(d->dev_state == DEV_UNUSED || !d->up || bd_addr_cmp(d->bd_addr, addr)) continue;
+    for(int r = 0; r < MAX_BT_HID_REPORTS; r++)
+      if(d->rep[r].type == REPORT_TYPE_JOYSTICK) {
+        d->on_cable = (int8_t)usb_idx;
+        *bt_idx = i;
+        return d->state[r].joystick.js_index;
+      }
+  }
+  return NO_JOYSTICK;
+}
+
+uint8_t bluetooth_pad_cable_out(int usb_idx, int *bt_idx) {
+  for(int i = 0; i < MAX_BT_HID_DEVICES; i++) {
+    struct bt_hid_device_S *d = &bt_hid_device[i];
+    if(d->on_cable != usb_idx) continue;
+    d->on_cable = -1;
+    if(d->dev_state == DEV_UNUSED || !d->up) continue;
+    for(int r = 0; r < MAX_BT_HID_REPORTS; r++)
+      if(d->rep[r].type == REPORT_TYPE_JOYSTICK) {
+        *bt_idx = i;
+        return d->state[r].joystick.js_index;
+      }
+  }
+  return NO_JOYSTICK;
+}
+
 static void bt_main_scan(void *ctx) { (void)ctx; if(!bt_scanning) bluetooth_scan(); }
 
 /* "bt poll <ms>": ask the cyw43 driver to look at the chip every <ms>, as if its interrupt had come. Test for
@@ -899,8 +945,10 @@ void bluetooth_command(const char *args, void (*out)(void *ctx, const char *s), 
         bluetooth_ds4_battery(d->battery_raw, &pct, &chg);
         snprintf(bat, sizeof(bat), "%d", pct);
       }
-      snprintf(line, sizeof(line), "pad b%d bt %s %s %d %s %s\r\n", i, bd_addr_to_str(d->bd_addr), bat, chg,
-               d->up ? "connected" : "connecting", bt_type_name(d));
+      char cable[20] = "";
+      if(d->on_cable >= 0) snprintf(cable, sizeof(cable), " (on cable: u%d)", d->on_cable);
+      snprintf(line, sizeof(line), "pad b%d bt %s %s %d %s %s%s\r\n", i, bd_addr_to_str(d->bd_addr), bat, chg,
+               d->up ? "connected" : "connecting", bt_type_name(d), cable);
       out(ctx, line);
       n++;
     }

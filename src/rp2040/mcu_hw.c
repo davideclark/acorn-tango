@@ -199,7 +199,67 @@ static struct {
   uint16_t vid, pid, ver;      // for "bt list" (the name from the controller map)
   bool battery_valid;
   uint8_t battery_raw;         // a wired PS4 controller's status byte, as over Bluetooth
+  // a PS4 pad's own Bluetooth address, asked for at mount (feature report 0x12): the same pad on Bluetooth too is
+  // ignored there while the cable is in (docs/pad-cable-and-bluetooth-spec-2026-12-19.md)
+  bool addr_wait;              // asked, no answer yet: input held so the pad cannot take a port before the match
+  uint32_t addr_wait_ms;
+  bool bt_addr_valid;
+  uint8_t bt_addr[6];          // as BTstack's bd_addr_t (the printed order)
 } hid_device[MAX_HID_DEVICES];
+
+#define DS4_ADDR_WAIT_MS 500
+CFG_TUH_MEM_SECTION static uint8_t ds4_addr_buf[MAX_HID_DEVICES][16];   // feature report 0x12 answers
+
+// a Sony DS4 by USB id: 05c4 first model, 09cc second, 0ba0 Sony's wireless adapter
+// TODO: DualSense (054c:0ce6) answers its address in feature report 0x09; not done, no pad to test with
+static bool is_ds4_usb(uint16_t vid, uint16_t pid) {
+  return vid == 0x054c && (pid == 0x05c4 || pid == 0x09cc || pid == 0x0ba0);
+}
+
+#ifdef ENABLE_BLUETOOTH
+static uint32_t ms_now(void) { return to_ms_since_boot(get_absolute_time()); }
+
+// the answer to feature report 0x12: bytes 1-6 the pad's Bluetooth address, lowest byte first (as Linux reads it)
+void tuh_hid_get_report_complete_cb(uint8_t dev_addr, uint8_t instance, uint8_t report_id, uint8_t report_type,
+                                    uint16_t len) {
+  (void)report_type;
+  for(int idx = 0; idx < MAX_HID_DEVICES; idx++) {
+    if(hid_device[idx].dev_addr != dev_addr || hid_device[idx].instance != instance || !hid_device[idx].addr_wait)
+      continue;
+    const uint8_t *b = ds4_addr_buf[idx];
+    bool ok = report_id == 0x12 && len >= 7;
+    bool zero = true, ones = true;
+    for(int i = 1; ok && i <= 6; i++) { if(b[i]) zero = false; if(b[i] != 0xff) ones = false; }
+    if(ok && !zero && !ones) {   // a clone's all-zero or blank address counts as no answer
+      for(int i = 0; i < 6; i++) hid_device[idx].bt_addr[i] = b[6 - i];
+      hid_device[idx].bt_addr_valid = true;
+      const uint8_t *a = hid_device[idx].bt_addr;
+      usb_debugf("u%d: PS4 pad's Bluetooth address %02X:%02X:%02X:%02X:%02X:%02X", idx, a[0], a[1], a[2], a[3], a[4], a[5]);
+      uint8_t usb_js = hid_device[idx].state[0].joystick.js_index;
+      int bt = -1;
+      uint8_t bt_js = bluetooth_pad_cable_in(a, idx, &bt);
+      if(bt_js != NO_JOYSTICK && usb_js != NO_JOYSTICK) {
+        usb_debugf("u%d is b%d's pad: the cable wins", idx, bt);
+        hid_joystick_handover(bt_js, usb_js);
+      }
+    } else
+      usb_debugf("u%d: no Bluetooth address from the pad (id 0x%02x, %d bytes): not matched", idx, report_id, len);
+    hid_device[idx].addr_wait = false;
+  }
+}
+
+// a Bluetooth pad connecting (bluetooth.c): the joystick index of the USB pad with this Bluetooth address, its
+// index in *usb_idx; NO_JOYSTICK if none
+uint8_t mcu_hw_usb_pad_by_bt_addr(const uint8_t addr[6], int *usb_idx) {
+  for(int idx = 0; idx < MAX_HID_DEVICES; idx++)
+    if(hid_device[idx].dev_addr != 0xff && hid_device[idx].bt_addr_valid && !memcmp(hid_device[idx].bt_addr, addr, 6) &&
+       hid_device[idx].rep[0].type == REPORT_TYPE_JOYSTICK) {
+      *usb_idx = idx;
+      return hid_device[idx].state[0].joystick.js_index;
+    }
+  return NO_JOYSTICK;
+}
+#endif
 
 static struct {
   uint8_t dev_addr;
@@ -542,6 +602,8 @@ void tuh_hid_mount_cb(uint8_t dev_addr, uint8_t instance, uint8_t const* desc_re
       hid_device[idx].pid = desc.device.idProduct;
       hid_device[idx].ver = desc.device.bcdDevice;
       hid_device[idx].battery_valid = false;
+      hid_device[idx].addr_wait = false;
+      hid_device[idx].bt_addr_valid = false;
       if(hid_device[idx].rep[0].type == REPORT_TYPE_JOYSTICK) {
 	// mark all js_index fields as unused
 	for(int i=0;i<MAX_JS_PER_IFACE;i++)
@@ -602,6 +664,20 @@ void tuh_hid_mount_cb(uint8_t dev_addr, uint8_t instance, uint8_t const* desc_re
   if (!tuh_hid_receive_report(dev_addr, instance) ) 
     usb_debugf("Error: cannot request report");
 
+#ifdef ENABLE_BLUETOOTH
+  // a PS4 pad: ask for its Bluetooth address, to know it if it is on Bluetooth too (tuh_hid_get_report_complete_cb)
+  if(idx != MAX_HID_DEVICES && hid_device[idx].dev_addr == dev_addr && hid_device[idx].instance == instance &&
+     hid_device[idx].rep[0].type == REPORT_TYPE_JOYSTICK && is_ds4_usb(desc.device.idVendor, desc.device.idProduct)) {
+    memset(ds4_addr_buf[idx], 0, sizeof(ds4_addr_buf[idx]));
+    hid_device[idx].addr_wait_ms = ms_now();
+    hid_device[idx].addr_wait = true;
+    if(!tuh_hid_get_report(dev_addr, instance, 0x12, HID_REPORT_TYPE_FEATURE, ds4_addr_buf[idx], sizeof(ds4_addr_buf[idx]))) {
+      hid_device[idx].addr_wait = false;
+      usb_debugf("u%d: cannot ask the PS4 pad for its Bluetooth address", idx);
+    }
+  }
+#endif
+
   usb_check_devices();
 }
 
@@ -614,6 +690,20 @@ void tuh_hid_umount_cb(uint8_t dev_addr, uint8_t instance) {
     if(hid_device[idx].dev_addr == dev_addr && hid_device[idx].instance == instance) {
       usb_debugf("releasing %d", idx);
       hid_device[idx].dev_addr = 0xff;
+      hid_device[idx].addr_wait = false;
+      hid_device[idx].bt_addr_valid = false;
+#ifdef ENABLE_BLUETOOTH
+      // cable out: the same pad's Bluetooth link takes over this one's Amiga port
+      if(hid_device[idx].rep[0].type == REPORT_TYPE_JOYSTICK) {
+        int bt = -1;
+        uint8_t bt_js = bluetooth_pad_cable_out(idx, &bt);
+        uint8_t usb_js = hid_device[idx].state[0].joystick.js_index;
+        if(bt_js != NO_JOYSTICK && usb_js != NO_JOYSTICK) {
+          usb_debugf("cable out: b%d takes over from u%d", bt, idx);
+          hid_joystick_handover(usb_js, bt_js);
+        }
+      }
+#endif
       if(hid_device[idx].rep[0].type == REPORT_TYPE_JOYSTICK) {
 	for(int i=0;i<MAX_JS_PER_IFACE;i++)
 	  if(hid_device[idx].state[0].joystick.js_index != NO_JOYSTICK)	
@@ -665,6 +755,13 @@ void tuh_hid_report_received_cb(uint8_t dev_addr, uint8_t instance, uint8_t cons
       if(hid_device[idx].vid == 0x054c && report && len > 30 && report[0] == 0x01) {
         hid_device[idx].battery_raw = report[30];
         hid_device[idx].battery_valid = true;
+      }
+      if(hid_device[idx].addr_wait) {   // held until the pad says who it is (or does not in time)
+#ifdef ENABLE_BLUETOOTH
+        if(ms_now() - hid_device[idx].addr_wait_ms < DS4_ADDR_WAIT_MS) continue;
+        usb_debugf("u%d: no Bluetooth address from the pad in %d ms: not matched", idx, DS4_ADDR_WAIT_MS);
+#endif
+        hid_device[idx].addr_wait = false;
       }
       const hid_report_t *report_desc = &hid_device[idx].rep[0];
       // if there's no report id at all, then just use the first entry as these are
