@@ -343,12 +343,28 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
             tn_puts(fd, "usage: reset [hold|release]\r\n");
         }
     } else if (!strcasecmp(verb, "save")) {
-        /* the OSD's "Save settings" button runs this same core action */
-        if (config_get_action("save")) {
+        /* the OSD's "Save settings" button runs this same core action.
+         * 'save quiet' (amiga-tango, 2026-12-19): the same file written without the OSD's "Settings saved" box,
+         * which would cover the picture and take the pad's input for 2 s; every Play ends with it, while the
+         * Amiga is still held in reset, so a power-on starts the last game played. */
+        char arg[16] = { 0 };
+        sscanf((char *)command, "%*s %15s", arg);
+        config_action_t *save = config_get_action("save");
+        const char *file = NULL;
+        for (config_action_command_t *c = save ? save->commands : NULL; c && !file; c = c->next)
+            if (c->code == CONFIG_ACTION_COMMAND_SAVE) file = c->filename;
+        if (!save) {
+            tn_puts(fd, "ERROR: this core has no save action\r\n");
+        } else if (!strcasecmp(arg, "quiet")) {
+            if (file && inifile_write((char *)menu_cfgsel_save_name(file)) == 0)
+                tn_puts(fd, "OK\r\n");
+            else
+                tn_puts(fd, "ERROR: settings not saved\r\n");
+        } else if (arg[0]) {
+            tn_puts(fd, "usage: save [quiet]\r\n");
+        } else {
             sys_run_action_by_name("save");
             tn_puts(fd, "OK\r\n");
-        } else {
-            tn_puts(fd, "ERROR: this core has no save action\r\n");
         }
     } else if (!strcasecmp(verb, "set")) {
         /* core options by their menu id, e.g. 'set C 3' (NanoMig: AGA) or
@@ -542,7 +558,7 @@ static void pico_execute_command(int fd, uint8_t *command, size_t *length)
         mcu_hw_reset();
     } else if (!strcasecmp(verb, "help") || !strcmp(verb, "?")) {
         tn_puts(fd, "commands: mount <drive> <file>, eject <drive>, reset [hold|release],\r\n"
-                    "          save, set [<option> <value>], version, reboot,\r\n"
+                    "          save [quiet], set [<option> <value>], version, reboot,\r\n"
                     "          name [\"<system name>\"],\r\n"
                     "          wifi [status|list|scan|add|forget|connect|join],\r\n"
                     "          bt [list|scan|disconnect <id>],\r\n"
