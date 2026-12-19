@@ -30,6 +30,8 @@ don't append) at each milestone.
   the user: a wrapper per core speaking the FPGA-Companion protocol).
 - `pico/FPGA-Companion`: imported from amiga-tango's `local/ble` at `bfcf5d0` (= Amiga-1's `ble2b66`), no Acorn
   changes yet. Its submodules (FreeRTOS x2, u8g2, tusb_xinput) are registered in the top-level `.gitmodules`.
+- Standalone Pico build checked 2026-12-19: `tools/build_pico.py --board pico2` fetched its own toolchain and built a
+  valid UF2, the same size as amiga-tango's `ble2b66` (not flashed). The version string is this repo's `git describe`.
 - Acorn-1: still exactly as Amiga-4 (NanoMig v0.22, Pico `ble2b64` named "Amiga-4", 64 GB Amiga card). Not touched.
 
 ## To do
