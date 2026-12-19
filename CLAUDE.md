@@ -65,7 +65,8 @@ don't append) at each milestone.
   often refused ("Access is denied", cause unknown); a PC reboot freed it once, a replug didn't.
 
 - **Phase 1: the bridged Electron and Atom work on Acorn-1 (2026-12-19):** built with Gowin 1.9.11.03 and loaded into
-  the FPGA's RAM, both start, and a USB keyboard on the Pico types on the Electron. Joysticks not tested. Flash slot 0
+  the FPGA's RAM, both start, and a USB keyboard on the Pico types on the Electron. A USB joystick and pad work on the Electron
+  (2026-12-19); the DB9 ports are not confirmed yet. Flash slot 0
   holds the clean Electron (`electron-slot0.bin`, md5 55fa8c6e..., read back identical) and starts it
   after a power-on. Bridge: SPI link (system control: status,
   set value, IRQ, menu XML; HID: PS/2 keyboard FIFO, joysticks, DB9), PS/2 keyboard sender, 74LV165 emulation (Dock
@@ -79,7 +80,7 @@ don't append) at each milestone.
 
 ## To do
 
-1. Test the joysticks on Acorn-1 (Electron: `?&FCC0` / `?&FCD0`, 1 up, 2 down, 4 left, 8 right, 16 fire).
+1. Confirm the DB9 ports on Acorn-1 (Electron: `?&FCC0` / `?&FCD0`, 1 up, 2 down, 4 left, 8 right, 16 fire).
 2. Bridge the Beeb and Master (their tops in `patch_top.py`/`build_core.sh`), then a full multiboot image
    and the Machine menu entry back (`LOCK_MACHINE` false).
 3. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
