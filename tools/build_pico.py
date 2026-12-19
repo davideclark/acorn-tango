@@ -59,15 +59,33 @@ def ninja(build, env):
 
 
 SDK_URL, SDK_TAG = "https://github.com/raspberrypi/pico-sdk.git", "2.2.0"
+# The same pins as amiga-tango (docs/mac-build-and-flash.md there): TinyUSB newer than 2.2.0's (mcu_hw.c needs >= 0.20),
+# Pico-PIO-USB a plain clone inside it (not a submodule), at the commit tools/patches/pio-usb-rx-bound.patch applies to.
+TINYUSB_COMMIT = "c1c673e3e345ed1df04d58310c8545a4a61af9e4"
+PIOUSB_URL, PIOUSB_COMMIT = "https://github.com/sekigon-gonnoc/Pico-PIO-USB.git", "b186e36bea0f3bcc2ee94ca1fa81e7f71281443a"
+
+
+def git_at(repo, commit):
+    return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() == commit
 
 
 def ensure_sdk():
-    """toolchain/pico-sdk at 2.2.0 with its submodules (btstack, cyw43-driver, lwip, mbedtls, tinyusb), cloned when missing."""
-    if os.path.isdir(os.path.join(SDK, "src")):
-        return
-    print("fetching pico-sdk", SDK_TAG, "into", SDK)
-    subprocess.run(["git", "clone", "-q", "-b", SDK_TAG, SDK_URL, SDK], check=True)
-    subprocess.run(["git", "-C", SDK, "submodule", "update", "--init", "-q"], check=True)
+    """toolchain/pico-sdk 2.2.0 + its submodules, TinyUSB and Pico-PIO-USB at the pinned commits; fetched when missing."""
+    if not os.path.isdir(os.path.join(SDK, "src")):
+        print("fetching pico-sdk", SDK_TAG, "into", SDK)
+        subprocess.run(["git", "clone", "-q", "-b", SDK_TAG, SDK_URL, SDK], check=True)
+        subprocess.run(["git", "-C", SDK, "submodule", "update", "--init", "-q"], check=True)
+    tusb = os.path.join(SDK, "lib", "tinyusb")
+    if not git_at(tusb, TINYUSB_COMMIT):
+        print("TinyUSB ->", TINYUSB_COMMIT[:7])
+        subprocess.run(["git", "-C", tusb, "fetch", "-q", "origin", TINYUSB_COMMIT], check=True)
+        subprocess.run(["git", "-C", tusb, "checkout", "-q", TINYUSB_COMMIT], check=True)
+    pio = os.path.join(tusb, "hw", "mcu", "raspberry_pi", "Pico-PIO-USB")
+    if not os.path.isdir(os.path.join(pio, ".git")):
+        print("fetching Pico-PIO-USB", PIOUSB_COMMIT[:7])
+        subprocess.run(["git", "clone", "-q", PIOUSB_URL, pio], check=True)
+    if not git_at(pio, PIOUSB_COMMIT):
+        subprocess.run(["git", "-C", pio, "checkout", "-q", PIOUSB_COMMIT], check=True)
 
 
 def ensure_btstack():
@@ -130,7 +148,7 @@ def main():
     build = os.path.join(FW, b["build"])
     env = dict(os.environ, PICO_SDK_PATH=SDK.replace("\\", "/"), PICO_TOOLCHAIN_PATH=TOOLCHAIN)
 
-    dirty = subprocess.run(["git", "-C", os.path.join(ROOT, "pico", "FPGA-Companion"), "status", "--porcelain", "--untracked-files=no"],
+    dirty = subprocess.run(["git", "-C", os.path.join(ROOT, "pico", "FPGA-Companion"), "status", "--porcelain", "--untracked-files=no", "--", "."],
                            capture_output=True, text=True).stdout.strip()
     if dirty:
         print("WARNING: uncommitted changes in pico/FPGA-Companion, the version string will say -dirty:\n" + dirty)
@@ -157,6 +175,7 @@ def main():
     binf = os.path.join(build, "fpga_companion.bin")
     subprocess.run([objcopy, "-Obinary", elf, binf], check=True)
     out = os.path.join(ROOT, "firmware", f"acorn_companion_{b['tag']}+{a.name}.uf2")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     cmd = [sys.executable, os.path.join(ROOT, "tools", "bin2uf2.py"), binf, out]
     if b["family"]:
         cmd += ["--family", b["family"]]
@@ -166,13 +185,14 @@ def main():
     n = len(data) // 512
     ok = all(struct.unpack_from("<II", data, i * 512) == (0x0A324655, 0x9E5D5157) and struct.unpack_from("<I", data, i * 512 + 508)[0] == 0x0AB16F30 for i in range(n))
     fam = hex(struct.unpack_from("<I", data, 28)[0])
-    ver = re.search(rb"(ble[-\w]*\d{4}-\d\d-\d\d[-\w]*|known-good[-\w]*)", open(binf, "rb").read())
+    vh = glob.glob(os.path.join(build, "**", "fw_version.h"), recursive=True)
+    ver = re.search(r'FW_GIT_VERSION "([^"]*)"', open(vh[0]).read()) if vh else None  # this repo's git describe
     ram = 0
     for line in subprocess.run([size, "-A", elf], capture_output=True, text=True).stdout.splitlines():
         p = line.split()
         if len(p) >= 3 and p[2].isdigit() and 0x20000000 <= int(p[2]) < 0x20082000:
             ram += int(p[1])
-    print(f"\n{out}\n  blocks {n}, valid {ok}, family {fam}\n  version string: {ver.group(1).decode() if ver else '?'}\n  static RAM: {ram} bytes")
+    print(f"\n{out}\n  blocks {n}, valid {ok}, family {fam}\n  version string: {ver.group(1) if ver else '?'}\n  static RAM: {ram} bytes")
     if not ok:
         sys.exit("the UF2 is not valid")
 
