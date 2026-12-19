@@ -17,7 +17,7 @@
 --
 -- After configuration the machine is held in reset and the cold boot interrupt is raised, so the Pico sends its
 -- settings first and then releases it (its "ready" action). Without a Pico the reset is released after about 3 s
--- with the defaults (BBC Micro, co-pro off, HDMI).
+-- with the defaults (BBC Micro, co-pro off, HDMI); a hold from the Pico (R=1) also ends 3 s after it was sent.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -44,7 +44,8 @@ entity acorn_sysctrl is
 
         leds           : out std_logic_vector(1 downto 0);
         machine_reset  : out std_logic;   -- hold the machine in its power-up reset
-        jumper         : out std_logic_vector(7 downto 0)
+        jumper         : out std_logic_vector(7 downto 0);
+        dbg            : out std_logic_vector(1 downto 0)    -- sticky: status read, 'R' set
     );
 end entity;
 
@@ -71,12 +72,15 @@ architecture rtl of acorn_sysctrl is
     signal val_copro   : std_logic := '0';
     signal val_dvi     : std_logic := '0';
     signal leds_r      : std_logic_vector(1 downto 0) := "00";
+    signal seen_status : std_logic := '0';
+    signal seen_r      : std_logic := '0';
 begin
 
     int_out_n     <= '0' when sys_int = '1' else '1';
     machine_reset <= main_reset;
     data_out      <= dout;
     leds          <= leds_r;
+    dbg           <= seen_r & seen_status;
 
     -- Phase 1: only the Atom has the bridge; the other cores in flash are still the release builds, which drive the
     -- Pico's pins. So the jumpers always pick the running core, and the multiboot check never hands over to them.
@@ -124,7 +128,7 @@ begin
 
                     case command is
                         when x"00" =>   -- status
-                            if state = 0 then dout <= x"5C"; end if;
+                            if state = 0 then dout <= x"5C"; seen_status <= '1'; end if;
                             if state = 1 then dout <= x"42"; end if;
                             if state = 2 then dout <= x"00"; end if;
 
@@ -139,7 +143,15 @@ begin
                             if state = 1 then
                                 if id = x"52" then            -- 'R'
                                     main_reset <= data_in(0);
-                                    timeout    <= 0;           -- a Pico is in charge
+                                    seen_r     <= '1';
+                                    -- a hold lasts until R=0, but at most RESET_TIMEOUT: the firmware sends R=0
+                                    -- only at the end of its start-up, which may not finish (no SD through the
+                                    -- FPGA yet), and the machine must start anyway
+                                    if data_in(0) = '1' then
+                                        timeout <= RESET_TIMEOUT;
+                                    else
+                                        timeout <= 0;
+                                    end if;
                                 end if;
                                 if id = x"4D" then val_machine <= data_in(1 downto 0); end if;   -- 'M'
                                 if id = x"43" then val_copro   <= data_in(0); end if;            -- 'C'

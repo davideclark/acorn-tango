@@ -12,6 +12,7 @@
 
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
 
 entity acorn_tango_bridge is
     generic (
@@ -41,7 +42,12 @@ entity acorn_tango_bridge is
         ps2_data       : out std_logic;
         js_clk         : in  std_logic;
         js_load_n      : in  std_logic;
-        js_data        : out std_logic
+        js_data        : out std_logic;
+
+        -- state for the LEDs in a diagnostic build (1 = on): 5 keyboard byte toggle, 4 'R' set, 3 status read,
+        -- 2 interrupt to the Pico, 1 machine held in reset, 0 blinks once a second (this build is running)
+        dbg            : out std_logic_vector(5 downto 0);
+        spi_count      : out std_logic_vector(7 downto 0)    -- SPI bytes received (diagnostics)
     );
 end entity;
 
@@ -63,6 +69,14 @@ architecture rtl of acorn_tango_bridge is
     signal acorn_js1     : std_logic_vector(4 downto 0);   -- active low: fire right left down up
     signal acorn_js2     : std_logic_vector(4 downto 0);
     signal sr_img        : std_logic_vector(16 downto 0);
+    signal sys_dbg       : std_logic_vector(1 downto 0);
+    signal int_n         : std_logic;
+    signal reset_i       : std_logic;
+    signal seen_spi      : std_logic := '0';
+    signal kbd_toggle    : std_logic := '0';
+    signal spi_cnt       : unsigned(7 downto 0) := (others => '0');
+    signal blink_cnt     : integer range 0 to CLK_HZ - 1 := 0;
+    signal blink         : std_logic := '0';
 begin
 
     spi : entity work.acorn_spi_slave
@@ -88,12 +102,34 @@ begin
             data_in_start  => spi_start,
             data_in        => spi_data,
             data_out       => sys_dout,
-            int_out_n      => companion_intn,
+            int_out_n      => int_n,
             buttons        => buttons,
             leds           => pico_leds,
-            machine_reset  => machine_reset,
-            jumper         => jumper
+            machine_reset  => reset_i,
+            jumper         => jumper,
+            dbg            => sys_dbg
         );
+
+    companion_intn <= int_n;
+    machine_reset  <= reset_i;
+
+    process(clk)
+    begin
+        if rising_edge(clk) then
+            if sys_strobe = '1' or hid_strobe = '1' then seen_spi <= '1'; end if;
+            if blink_cnt = CLK_HZ / 2 - 1 then
+                blink_cnt <= 0;
+                blink     <= not blink;
+            else
+                blink_cnt <= blink_cnt + 1;
+            end if;
+            if sys_strobe = '1' or hid_strobe = '1' then spi_cnt <= spi_cnt + 1; end if;
+            if kbd_take = '1' then kbd_toggle <= not kbd_toggle; end if;
+        end if;
+    end process;
+
+    spi_count <= std_logic_vector(spi_cnt);
+    dbg <= kbd_toggle & sys_dbg(1) & sys_dbg(0) & (not int_n) & reset_i & blink;
 
     hid : entity work.acorn_hid
         port map (

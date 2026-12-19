@@ -33,11 +33,11 @@ architecture rtl of acorn_spi_slave is
     signal sr_in      : std_logic_vector(6 downto 0) := (others => '0');
     signal byte_in    : std_logic_vector(7 downto 0) := (others => '0');
     signal byte_ready : std_logic := '0';
+    signal byte_cnt   : unsigned(3 downto 0) := (others => '0');   -- bytes so far in this transfer
+    signal byte_idx   : unsigned(3 downto 0) := (others => '0');   -- position of byte_in in its transfer
 
     -- clk domain
     signal ready_sync : std_logic_vector(2 downto 0) := (others => '0');
-    signal ss_sync    : std_logic_vector(1 downto 0) := (others => '1');
-    signal in_cnt     : unsigned(3 downto 0) := (others => '0');
     signal target     : std_logic_vector(7 downto 0) := (others => '1');
     signal strobe     : std_logic := '0';
     signal start_r    : std_logic := '0';
@@ -45,17 +45,23 @@ architecture rtl of acorn_spi_slave is
     signal reply      : std_logic_vector(7 downto 0);
 begin
 
-    -- receive on the falling edge of the SPI clock
+    -- receive on the falling edge of the SPI clock. Bytes are counted here, cleared directly by chip select, so a
+    -- short gap between two transfers (shorter than a clk period) can't merge them
     process(spi_clk, spi_ss)
     begin
         if spi_ss = '1' then
-            bit_cnt <= (others => '0');
+            bit_cnt  <= (others => '0');
+            byte_cnt <= (others => '0');
         elsif falling_edge(spi_clk) then
             bit_cnt <= bit_cnt + 1;
             sr_in   <= sr_in(5 downto 0) & spi_din;
             if bit_cnt = 7 then
                 byte_in    <= sr_in & spi_din;
+                byte_idx   <= byte_cnt;
                 byte_ready <= '1';
+                if byte_cnt /= 15 then
+                    byte_cnt <= byte_cnt + 1;
+                end if;
             end if;
             -- cleared half way through the next byte: the clk side sees a clean pulse
             if bit_cnt = 3 then
@@ -64,28 +70,20 @@ begin
         end if;
     end process;
 
-    -- bring each byte into the clk domain
+    -- bring each byte into the clk domain (byte_in and byte_idx are stable for a whole byte after byte_ready rises)
     process(clk)
     begin
         if rising_edge(clk) then
             ready_sync <= ready_sync(1 downto 0) & byte_ready;
-            ss_sync    <= ss_sync(0) & spi_ss;
             strobe     <= '0';
             if ready_sync(2 downto 1) = "01" then
-                if in_cnt = 0 then
+                if byte_idx = 0 then
                     target <= byte_in;
                 else
                     strobe  <= '1';
-                    start_r <= '1' when in_cnt = 1 else '0';   -- the command byte
+                    start_r <= '1' when byte_idx = 1 else '0';   -- the command byte
                     data    <= byte_in;
                 end if;
-            end if;
-            -- the end of a transfer (chip select high) wins over counting, even when the last byte is
-            -- seen in the same cycle, so the next transfer always starts with its target byte
-            if ss_sync(1) = '1' then
-                in_cnt <= (others => '0');
-            elsif ready_sync(2 downto 1) = "01" and in_cnt /= 15 then
-                in_cnt <= in_cnt + 1;
             end if;
         end if;
     end process;

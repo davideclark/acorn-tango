@@ -24,13 +24,18 @@ case $core_name in
   # name     core id  project dir                                   root      next core's flash address
   beeb)     core=0; dir=BeebFpga/src/gowin/tang20k;                 root=../../../../..; next=00100000 ;;
   master)   core=1; dir=MasterFpga/src/gowin/tang20k;               root=../../../../..; next=00200000 ;;
-  electron) core=2; dir=ElectronFpga/gowin/ElectronFpga_TangNano20K; root=../../../..;    next=00300000 ;;
+  electron) core=2; dir=ElectronFpga/gowin/ElectronFpga_TangNano20K; root=../../../..;    next=00300000
+            top=../src/ElectronFpga_TangNano20K.vhd
+            off=IncludeCoProExt,IncludeI2SAudio,IncludeSPDIFAudio ;;
   atom)     core=3; dir=AtomFpga/gowin/AtomFpga_TangNano20K;        root=../../../..;    next=00000000
-            top=../src/AtomFpga_TangNano20K.vhd ;;
+            top=../src/AtomFpga_TangNano20K.vhd
+            off=CImplCoProExt,CImplI2SAudio,CImplSPDIFAudio ;;
   *) echo "unknown core $core_name" >&2; exit 1 ;;
 esac
 
 if [ "$mode" = "--slot0" ]; then core_id=0; next=00000000; else core_id=$core; fi
+# CORE_ID=-1 in the environment: no multiboot hand-over at all (upstream's default for a standalone core)
+core_id=${CORE_ID:-$core_id}
 
 WORK=$HOME/acorn-build/$core_name
 echo "== copying the upstream tree to $WORK"
@@ -55,13 +60,20 @@ case $core in
   3) mkdir -p impl/gwsynthesis && cp ./*.data impl/gwsynthesis ;;
 esac
 
+# --- toolchain fixes (every build, baseline too) ---------------------------------------------------------------------
+# Gowin 1.9.12 can't map upstream's RAM_DualPort (the Electron ULA's RAM) to a supported block RAM mode
+if [ "$core_name" = electron ]; then
+  sed -i "s#path=\".*/RAM/RAM_DualPort.vhd\"#path=\"$REPO/fpga/electron/toolchain/RAM_DualPort.vhd\"#" tang20k.gprj
+  grep -q "fpga/electron/toolchain/RAM_DualPort.vhd" tang20k.gprj || { echo "RAM_DualPort swap failed" >&2; exit 1; }
+fi
+
 # --- ours -------------------------------------------------------------------------------------------------------------
 if [ "$mode" != "--baseline" ]; then
   echo "== adding the acorn-tango bridge"
   F=$REPO/fpga
   [ -n "${top:-}" ] || { echo "no acorn-tango support for $core_name yet" >&2; exit 1; }
   # upstream's top (our copy) gets the bridge; it stays the top module (docs/design.md)
-  python3 "$F/patch_top.py" "$top"
+  python3 "$F/patch_top.py" "$top" --off "$off" ${DEBUG_LEDS:+--debug-leds} ${LED_WALK:+--led-walk}
   # our pin file instead of upstream's
   sed -i "/type=\"file.cst\"/d" tang20k.gprj
   files=""
@@ -86,6 +98,7 @@ SDC
 else
   suffix="-baseline"
 fi
+[ "$core_id" = "-1" ] && suffix="$suffix-standalone"
 
 echo "== local changes:"
 grep -n "MULTIBOOT_SPI_FLASH_ADDRESS\|DOWNLOAD_SPEED" impl/tang20k_process_config.json
