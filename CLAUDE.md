@@ -66,7 +66,8 @@ don't append) at each milestone.
 
 - **Phase 1: the bridged Electron and Atom work on Acorn-1 (2026-12-19):** built with Gowin 1.9.11.03 and loaded into
   the FPGA's RAM, both start, and a USB keyboard on the Pico types on the Electron. Joysticks not tested. Flash slot 0
-  still holds the 1.9.12 Atom, which shows random characters. Bridge: SPI link (system control: status,
+  holds the clean Electron (`electron-slot0.bin`, md5 55fa8c6e..., read back identical); start from power-on not yet
+  checked. Bridge: SPI link (system control: status,
   set value, IRQ, menu XML; HID: PS/2 keyboard FIFO, joysticks, DB9), PS/2 keyboard sender, 74LV165 emulation (Dock
   v1.00 layout, two joysticks: Pico pad 1 OR DB9 A, pad 2 OR DB9 B), power-up reset held until the Pico releases `R`
   (3 s timeout without a Pico). Fits, timing met, all pins locked as the shield needs. Pico
@@ -78,7 +79,7 @@ don't append) at each milestone.
 
 ## To do
 
-1. Test the joysticks on Acorn-1; put a working `--slot0` core in flash in place of the 1.9.12 Atom.
+1. Check that Acorn-1 starts the Electron from flash after a power-on; test the joysticks.
 2. Bridge the Beeb and Master (their tops in `patch_top.py`/`build_core.sh`), then a full multiboot image
    and the Machine menu entry back (`LOCK_MACHINE` false).
 3. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
