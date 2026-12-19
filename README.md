@@ -9,7 +9,7 @@ keyboard, mouse, joysticks, config jumpers and core switching.
 
 - `upstream/TangNano20KMultiboot`: the multiboot project as a submodule (clone with `--recursive`).
 - `docs/design.md`: the hardware comparison, the architecture and the plan. **Start here.**
-- `HANDOFF.md`: current state and to-do list.
+- `CLAUDE.md`: current state, to-do list and working rules.
 
 Sister project: [amiga-tango](https://github.com/davideclark/amiga-tango) (same board, NanoMig Amiga core,
 FPGA-Companion firmware on the Pico).
