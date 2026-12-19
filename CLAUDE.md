@@ -22,7 +22,12 @@ don't append) at each milestone.
 - Pico 2 W: `python tools/build_pico.py --board pico2 --name <suffix>` -> `firmware/acorn_companion_PICO2W+<suffix>.uf2`.
   It fetches pico-sdk 2.2.0 and BTstack into `toolchain/` (git-ignored) on first use. It needs the ARM GCC 12.2 install,
   cmake, ninja and a host gcc (WinLibs) on the PC.
-- FPGA: not yet (phase 1).
+- FPGA: `MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -- bash /mnt/c/Users/david/source/repos/acorn-tango/fpga/build_core.sh
+  atom [--baseline|--slot0]` -> `fpga/out/atom[-slot0].bin` (1 MB, git-ignored). Copies upstream to `~/acorn-build/`,
+  applies upstream build.sh's patches, then `fpga/patch_top.py` makes the copied top's Dock ports internal and adds
+  `fpga/common/acorn_tango_bridge.vhd`; our `fpga/<core>/*.cst` replaces upstream's. A wrapper *above* upstream's top
+  broke Gowin's SDRAM inference (data bus tied to GND), hence the patch. Menu: edit `fpga/common/acorn_menu.xml`, then
+  `python tools/xml2vhd.py`. Timing: `~/acorn-build/<core>/.../impl/pnr/tang20k_tr_content.html`.
 
 ## Current state (2026-12-19)
 
@@ -56,7 +61,21 @@ don't append) at each milestone.
 - BL616 console: COM7, 115200, type slowly (^X then ^C, then Enter) or it ignores input. On 2026-12-19 something
   outside this session held COM7 after a replug (not the user's Python processes).
 
+- **Phase 1 Atom bridge built (2026-12-19, `6396e85`), not yet tested on hardware.** SPI link (system control: status,
+  set value, IRQ, menu XML; HID: PS/2 keyboard FIFO, joysticks, DB9), PS/2 keyboard sender, 74LV165 emulation (Dock
+  v1.00 layout, two joysticks: Pico pad 1 OR DB9 A, pad 2 OR DB9 B), power-up reset held until the Pico releases `R`
+  (3 s timeout without a Pico). Fits (Logic 44%), timing met everywhere, all pins locked as the shield needs. Pico
+  firmware unchanged (generic core ID 0; it reads the menu from the core). No OSD or SD-through-FPGA yet, so the Pico
+  menu is invisible (Esc/F12 closes it if it opens) and its WiFi settings/ini can't be read.
+  **Machine locked to the running core** (`LOCK_MACHINE`): the other cores in flash are release builds that drive the
+  Pico's pins 41/54/56, so they must never start while the Pico runs firmware. The test image is `atom-slot0.bin`
+  (core ID 0, next 0) at flash address 0, in place of the release Beeb; slots 1-3 and the ROMs stay.
+
 ## To do
 
-1. Phase 1: the Atom wrapper (`sr165_emu`, reset hold, MiSTle SPI, PS/2 keyboard device) and an Acorn core ID in
-   `pico/FPGA-Companion`. Rename the Pico to Acorn-1 when it gets our firmware.
+1. Test on Acorn-1: flash `atom-slot0.bin` at 0, Pico gets `firmware/acorn_companion_*+acorn0-test.uf2`; check the Atom
+   boots, the Pico finds the core, USB keyboard and joysticks work.
+2. Bridge the Electron, Beeb and Master (their tops in `patch_top.py`/`build_core.sh`), then a full multiboot image
+   and the Machine menu entry back (`LOCK_MACHINE` false).
+3. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
+4. PS/2 mouse from the Pico (Atom/Beeb AMX mouse); measure the Pico reboot per multiboot hop.
