@@ -5,27 +5,37 @@ don't append) at each milestone.
 
 ## Rules
 
-- Same hardware as `../amiga-tango` (Tang Nano 20K + Pico 2 W, dual-DB9 shield). That repo's HANDOFF.md and
-  `docs/mac-build-and-flash.md` hold the toolchain notes (Gowin 1.9.12.04, pico-sdk 2.2, openFPGALoader) and the board
-  rules: identify a board before flashing it, and never flash anything but the test board.
+- **Standalone.** Nothing here depends on the `../amiga-tango` repo, and nothing here changes it or its boards. The Pico
+  firmware is our own copy (`pico/FPGA-Companion`, git subtree). Later integration is planned in `docs/design.md`
+  section 8: keep Acorn changes to FPGA-Companion in their own commits, keyed on the core ID, and keep telnet commands
+  compatible with amiga-tango's.
+- **Test board: Acorn-1** (was Amiga-4). Flash nothing else. Every Tang reports the same USB serial, so before a flash
+  read the core back, and check the Pico's `name`. Only one Tang on USB at a time.
 - `upstream/` submodules are never edited in place. Changes are applied at build time (as upstream's build.sh does) or
   kept as patches in this repo.
-- ROM images, disk images (.ssd/.dsd/.mmb/.img) are copyrighted: never commit them.
+- ROM images and disk images (.ssd/.dsd/.mmb/.img) are copyrighted: never commit them.
+- amiga-tango's HANDOFF.md and `docs/mac-build-and-flash.md` are still useful reading for the toolchain (Gowin
+  1.9.12.04 in WSL, openFPGALoader, USB-port flash failures) and board handling.
+
+## Build
+
+- Pico 2 W: `python tools/build_pico.py --board pico2 --name <suffix>` -> `firmware/acorn_companion_PICO2W+<suffix>.uf2`.
+  It fetches pico-sdk 2.2.0 and BTstack into `toolchain/` (git-ignored) on first use. It needs the ARM GCC 12.2 install,
+  cmake, ninja and a host gcc (WinLibs) on the PC.
+- FPGA: not yet (phase 1).
 
 ## Current state (2026-12-19)
 
-- Repo started: `upstream/TangNano20KMultiboot` submodule at `release_11` (`5bef5e6`), design written
-  (`docs/design.md`). No hardware touched, nothing built or flashed yet.
-- Findings: every multiboot core has the same Dock interface (PS/2 keyboard and mouse, a 74LV165 chain for joysticks and
-  the config jumpers, the KeyConfig button). The default core comes from `jumper(1:0)`, read at power-up, and is reached
-  through the reconfig chain. The release images clash with the shield on the Pico's SPI pins (41, 42, 51, 54, 56) and
-  the DB9 pins (25-31, 73, 74, 77).
-- Recommended route: a wrapper per core that speaks the FPGA-Companion (MiSTle) SPI protocol, so the Pico runs
-  FPGA-Companion. It already sends PS/2 Set-2 scancodes (`ps2helper.c`), mouse and joystick data.
+- `upstream/TangNano20KMultiboot` submodule at `release_11` (`5bef5e6`); design in `docs/design.md` (route agreed by
+  the user: a wrapper per core speaking the FPGA-Companion protocol).
+- `pico/FPGA-Companion`: imported from amiga-tango's `local/ble` at `bfcf5d0` (= Amiga-1's `ble2b66`), no Acorn
+  changes yet. Its submodules (FreeRTOS x2, u8g2, tusb_xinput) are registered in the top-level `.gitmodules`.
+- Acorn-1: still exactly as Amiga-4 (NanoMig v0.22, Pico `ble2b64` named "Amiga-4", 64 GB Amiga card). Not touched.
 
 ## To do
 
-1. User: pick the test board, and agree the route in `docs/design.md` section 3 (and the FPGA-Companion fork question).
-2. Phase 0 board check: program the MS5351, flash the `release_11` image with the joysticks unplugged and the Pico in
-   BOOTSEL, then look for the Beeb's boot screen on HDMI.
-3. Phase 1: the Atom wrapper (`sr165_emu`, reset hold, MiSTle SPI, PS/2 keyboard device).
+1. Phase 0 board check on Acorn-1: back up its flash first, program the MS5351, flash the `release_11` image with the
+   joysticks unplugged and the Pico in BOOTSEL, separate SD card with the multiboot sample image. Expect the Beeb's
+   boot screen on HDMI.
+2. Phase 1: the Atom wrapper (`sr165_emu`, reset hold, MiSTle SPI, PS/2 keyboard device) and an Acorn core ID in
+   `pico/FPGA-Companion`. Rename the Pico to Acorn-1 when it gets our firmware.

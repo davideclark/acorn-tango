@@ -59,7 +59,7 @@ lose nothing we need: audio goes over HDMI, and there's no VGA or PiTube on this
 ## 3. Architecture (recommended)
 
 **Speak the FPGA-Companion (MiSTle) SPI protocol on the FPGA side of each Acorn core**, so the Pico runs the
-FPGA-Companion firmware we already have (`davideclark/amiga-tango`'s fork, branch `local/ble`) with an Acorn profile.
+FPGA-Companion firmware we already have, as our own copy in `pico/FPGA-Companion` (section 8), with an Acorn profile.
 
 Why: the Pico side already does almost everything the Dock did, and more:
 - USB keyboard -> **PS/2 Set-2 scancodes** are already sent over SPI: `ps2helper.c` (`kbd_tx_hid_ps2_make/break`,
@@ -142,8 +142,42 @@ Upstream's build forces `place_option 1` only for 1.9.10. The flash image layout
   jumpers as Pico menu options. Core switching from the Pico. Full 4-core multiboot image built by our `build.sh`.
 - **Phase 3:** the launcher side (screens, web, phones: choose the machine and the disk), and the OSD overlay.
 
-## 7. Open questions for the user
+## 7. The test board: Acorn-1 (was Amiga-4)
 
-- Which board is the test system for phase 0 (the amiga-tango notes list Amiga-2 as the upstream test bed; Amiga-3 and
-  Amiga-4 also exist)?
-- Is the plan to share FPGA-Companion with amiga-tango (one fork, a core profile per machine) or to fork it again here?
+The user's test board for this project (decided 2026-12-19). It was **Amiga-4**, built 2026-12-16 for the rehearsal of
+Steve's visit (amiga-tango `docs/steve-visit-2026-12-17-rehearsal.md`): Tang with NanoMig v0.22 and Kickstarts (factory
+demo backed up as `amiga4-*`), Pico 2 W `ble2b64` named "Amiga-4" (WiFi davesoffice, 192.168.1.90), a 64 GB card with
+Steve's title list v3694. Its debugger reports serial `2025030317`, which is the newer BL616 firmware with the
+pull-down: no 15K resistor needed on KeyConfig.
+
+- Rename the Pico to "Acorn-1" (`name` command) the first time it runs our firmware.
+- Before every flash, make sure the board on USB is Acorn-1. Every Tang reports the same USB serial, so read the core
+  back and compare, and check the Pico's `name` reply (`ble_shell.py` talks to the first Pico it hears).
+- Its 64 GB card is an Amiga card. Use a separate card for the Acorn SD image.
+
+## 8. Standalone now, integration later
+
+Everything here is standalone, so a dead end can't break the Amiga systems:
+
+- **Pico firmware:** `pico/FPGA-Companion` is our own copy of amiga-tango's FPGA-Companion fork, imported with full
+  history by `git subtree` from `local/ble` at `bfcf5d0` (the build on Amiga-1 as `ble2b66`). Acorn changes are made
+  here only, never in amiga-tango's `src/FPGA-Companion`.
+- **Build:** `tools/build_pico.py` (copied from amiga-tango with its helpers `bin2uf2.py`, `picotool_shim.c` and
+  `patches/`) builds from this repo. It fetches pico-sdk 2.2.0 and BTstack into this repo's git-ignored `toolchain/`.
+  Only the ARM GCC and the host tools (cmake, ninja, a host gcc) are shared with the PC.
+- **FPGA:** the upstream cores come from the `upstream/` submodule, and our wrappers and build scripts live in this
+  repo. Nothing is taken from amiga-tango's NanoMig trees: the MiSTle Verilog we need will be copied in.
+
+**How to integrate later (when both work):**
+
+1. **One Pico firmware for both.** Keep Acorn changes to FPGA-Companion as separate commits, behind the core ID the
+   FPGA reports (`SPI_SYS_STATUS`), so Amiga behaviour is unchanged when an Amiga core is loaded. Then
+   `git subtree split --prefix=pico/FPGA-Companion` gives a branch with the same history as amiga-tango's `local/ble`,
+   which can be merged or cherry-picked there (and amiga-tango's later commits pulled here with `git subtree pull`).
+2. **One flash for both.** The Tang's flash is 8 MB: the multiboot image uses 6 MB and NanoMig plus Kickstart need
+   their own space, so an Amiga core can't simply join the chain as a fifth core. To be worked out then: a smaller set
+   of Acorn cores, a separate SD-loaded core, or the Pico choosing what to flash.
+3. **One launcher.** The screens, web page and phones would offer "Acorn" machines next to Amiga titles. The Pico's
+   `name`, telnet and BLE link work the same, so the launchers only need a machine type.
+
+Keep the two Pico firmwares' telnet commands compatible (same names, same reply formats) so that merge stays easy.

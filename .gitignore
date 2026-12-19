@@ -21,3 +21,8 @@
 *.dsd
 *.mmb
 *.img
+
+# Pico toolchain (pico-sdk, btstack), fetched by tools/build_pico.py
+/toolchain/
+**/build-*/
+**/build/
