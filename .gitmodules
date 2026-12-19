@@ -1,0 +1,3 @@
+[submodule "upstream/TangNano20KMultiboot"]
+	path = upstream/TangNano20KMultiboot
+	url = https://github.com/hoglet67/TangNano20KMultiboot.git

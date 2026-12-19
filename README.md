@@ -1,0 +1,15 @@
+# acorn-tango
+
+Acorn 8-bit machines (BBC Micro, BBC Master, Electron, Atom) on the **Amiga Tango hardware**: a Sipeed Tang Nano 20K on
+the dual-DB9 shield, with a Raspberry Pi **Pico 2 W** as companion.
+
+It runs hoglet67's [TangNano20KMultiboot](https://github.com/hoglet67/TangNano20KMultiboot) (BeebFpga, ElectronFpga,
+AtomFpga). The Pico takes over the job of the [TangNano20K Dock](https://github.com/hoglet67/TangNano20KDock):
+keyboard, mouse, joysticks, config jumpers and core switching.
+
+- `upstream/TangNano20KMultiboot`: the multiboot project as a submodule (clone with `--recursive`).
+- `docs/design.md`: the hardware comparison, the architecture and the plan. **Start here.**
+- `HANDOFF.md`: current state and to-do list.
+
+Sister project: [amiga-tango](https://github.com/davideclark/amiga-tango) (same board, NanoMig Amiga core,
+FPGA-Companion firmware on the Pico).

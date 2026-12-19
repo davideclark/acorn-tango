@@ -1,0 +1,23 @@
+# Local devrag/document-indexing tool state (not authored project content)
+/documents/
+/models/
+/vectors.db
+/config.json
+
+# Build output
+/build/
+/releases/
+**/impl/
+*.fs
+/firmware/*.bin
+/firmware/*.uf2
+/firmware/*.elf
+
+# Downloads (release zips, SD images): re-fetchable
+/downloads/
+
+# Copyrighted ROM/disk content - never commit
+*.ssd
+*.dsd
+*.mmb
+*.img
