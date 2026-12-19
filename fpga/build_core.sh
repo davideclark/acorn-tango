@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build one multiboot core for Acorn-1 with Gowin 1.9.12.04 in WSL.
+# Build one multiboot core for Acorn-1 with Gowin 1.9.11.03 (Windows), started from WSL.
 #
 #   wsl -d Ubuntu-24.04 -- bash /mnt/c/Users/david/source/repos/acorn-tango/fpga/build_core.sh atom [--baseline|--slot0]
 #
@@ -9,6 +9,11 @@
 # The upstream submodule is never touched: its tree is copied to ~/acorn-build/<core> and patched there, the same way
 # upstream's build.sh patches each core (core ID, next core's flash address, SPI speed, local multiboot.vhd). Without
 # --baseline our bridge is added by patch_top.py (to the copy) and our pin file replaces upstream's (docs/design.md).
+# Gowin: the Windows 1.9.11.03 by default. Cores built with 1.9.12.04 don't start on the board (2026-12-19: white or
+# random screen). A Windows Gowin can't use the WSL tree, so the patched tree is copied to fpga/build-win/<core>
+# (git-ignored) and built there. GOWIN_WIN=<gw_sh.exe as a /mnt/c path> picks another one; GOWIN_WIN= (empty) uses the
+# WSL Gowin 1.9.12.04 and adds "-g1912" to the output name.
+# DEBUG_LEDS=1: status report on the Tang's UART and LEDs, "-debug" in the output name.
 # Output: fpga/out/<core>[-baseline|-slot0].fs/.bin (git-ignored) plus the Gowin reports.
 set -euo pipefail
 
@@ -18,6 +23,7 @@ mode=${2:-wrapper}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 UP=$REPO/upstream/TangNano20KMultiboot
 GOWIN=${GOWIN:-$HOME/gowin-1.9.12.04}
+GOWIN_WIN=${GOWIN_WIN-/mnt/c/Gowin/Gowin_V1.9.11.03_Education_x64/IDE/bin/gw_sh.exe}
 FLAVOUR=tang20k_nodebugger_pitube
 
 case $core_name in
@@ -60,9 +66,9 @@ case $core in
   3) mkdir -p impl/gwsynthesis && cp ./*.data impl/gwsynthesis ;;
 esac
 
-# --- toolchain fixes (every build, baseline too) ---------------------------------------------------------------------
+# --- toolchain fixes (WSL Gowin 1.9.12 only, baseline too) ---------------------------------------------------------------------
 # Gowin 1.9.12 can't map upstream's RAM_DualPort (the Electron ULA's RAM) to a supported block RAM mode
-if [ "$core_name" = electron ]; then
+if [ "$core_name" = electron ] && [ -z "${GOWIN_WIN:-}" ]; then
   sed -i "s#path=\".*/RAM/RAM_DualPort.vhd\"#path=\"$REPO/fpga/electron/toolchain/RAM_DualPort.vhd\"#" tang20k.gprj
   grep -q "fpga/electron/toolchain/RAM_DualPort.vhd" tang20k.gprj || { echo "RAM_DualPort swap failed" >&2; exit 1; }
 fi
@@ -99,6 +105,8 @@ else
   suffix="-baseline"
 fi
 [ "$core_id" = "-1" ] && suffix="$suffix-standalone"
+[ -n "${DEBUG_LEDS:-}" ] && suffix="$suffix-debug"
+[ -z "$GOWIN_WIN" ] && suffix="$suffix-g1912"
 
 echo "== local changes:"
 grep -n "MULTIBOOT_SPI_FLASH_ADDRESS\|DOWNLOAD_SPEED" impl/tang20k_process_config.json
@@ -111,7 +119,19 @@ export LD_LIBRARY_PATH=$GOWIN/IDE/lib
 rm -rf impl/pnr
 echo "== Gowin (a few minutes)"
 start=$(date +%s)
-LD_PRELOAD=/lib/x86_64-linux-gnu/libfreetype.so.6 "$GOWIN/IDE/bin/gw_sh" > "$WORK/gowin.log" 2>&1 <<EOF || true
+if [ -n "${GOWIN_WIN:-}" ]; then
+  # a Windows program can't use the WSL tree: build in a copy on C:, with Windows paths to our own files
+  WIN=$REPO/fpga/build-win/$core_name
+  mkdir -p "$WIN"
+  rsync -a --delete "$WORK/" "$WIN/"
+  cd "$WIN/$dir/$FLAVOUR"
+  sed -i 's#path="/mnt/c/#path="C:/#' tang20k.gprj
+  unset LD_LIBRARY_PATH
+  run_gowin() { "$GOWIN_WIN"; }
+else
+  run_gowin() { LD_PRELOAD=/lib/x86_64-linux-gnu/libfreetype.so.6 "$GOWIN/IDE/bin/gw_sh"; }
+fi
+run_gowin > "$WORK/gowin.log" 2>&1 <<EOF || true
 open_project tang20k.gprj
 run all
 run close

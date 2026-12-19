@@ -23,16 +23,19 @@ don't append) at each milestone.
   It fetches pico-sdk 2.2.0 and BTstack into `toolchain/` (git-ignored) on first use. It needs the ARM GCC 12.2 install,
   cmake, ninja and a host gcc (WinLibs) on the PC.
 - FPGA: `MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -- bash /mnt/c/Users/david/source/repos/acorn-tango/fpga/build_core.sh
-  atom [--baseline|--slot0]` -> `fpga/out/atom[-slot0].bin` (1 MB, git-ignored). Copies upstream to `~/acorn-build/`,
+  atom|electron [--baseline|--slot0]` -> `fpga/out/<core>[-baseline|-slot0].bin` (1 MB, git-ignored). Copies upstream
+  to `~/acorn-build/`,
   applies upstream build.sh's patches, then `fpga/patch_top.py` makes the copied top's Dock ports internal and adds
   `fpga/common/acorn_tango_bridge.vhd`; our `fpga/<core>/*.cst` replaces upstream's. A wrapper *above* upstream's top
   broke Gowin's SDRAM inference (data bus tied to GND), hence the patch. Menu: edit `fpga/common/acorn_menu.xml`, then
-  `python tools/xml2vhd.py`. Timing: `~/acorn-build/<core>/.../impl/pnr/tang20k_tr_content.html`.
+  `python tools/xml2vhd.py`. Timing: `fpga/build-win/<core>/.../impl/pnr/tang20k_tr_content.html`.
+  **Use Gowin 1.9.11.03** (Windows, `C:\Gowin`, the script's default): cores built with 1.9.12.04 don't start on the
+  board. `DEBUG_LEDS=1` adds a status report on the Tang's UART (`fpga/common/acorn_dbg_uart.vhd`).
 
 ## Current state (2026-12-19)
 
 - `upstream/TangNano20KMultiboot` submodule at `release_11` (`5bef5e6`); design in `docs/design.md` (route agreed by
-  the user: a wrapper per core speaking the FPGA-Companion protocol).
+  the user: a bridge in each core speaking the FPGA-Companion protocol, patched into a copy of upstream's top).
 - `pico/FPGA-Companion`: imported from amiga-tango's `local/ble` at `bfcf5d0` (= Amiga-1's `ble2b66`), no Acorn
   changes yet. Its submodules (FreeRTOS x2, u8g2, tusb_xinput) are registered in the top-level `.gitmodules`.
 - Standalone Pico build checked 2026-12-19: `tools/build_pico.py --board pico2` fetched its own toolchain and built a
@@ -50,32 +53,33 @@ don't append) at each milestone.
   not to a Dock: after `openFPGALoader --reset` it read as jumpers = core 2 (Electron); after a real power-on it reads
   all "off" = core 0, and the **Beeb** boots ("BBC Computer 32K ... Model B MMFS SWRAM MM BASIC"). No keyboard yet
   (expected).
-- **Acorn-1's Pico flash erased (2026-12-19)** with Raspberry Pi's universal `flash_nuke.uf2` (md5 b85aa164..., in
-  git-ignored `downloads/pico/`). It now always comes up in BOOTSEL (checked after a power-cycle: RP2350 drive, serial
-  `98B507D04D7C9155`), so its pins stay inputs and the board is **safe to power-cycle** while it runs the release image.
-  Its Amiga firmware (`ble2b64`) and the name "Amiga-4" are gone. Phase 1 firmware goes on by copying the UF2 to D:.
-  (While it ran its Amiga firmware it drove pins 41/54/56 against the core's audio/I2S outputs.)
+- **Acorn-1's Pico runs our firmware** (`acorn0-test`), so it drives the SPI pins and is **not** in BOOTSEL after a
+  power-on. Release and `--baseline` cores drive the same pins (41/54/56): run them only with the Pico in BOOTSEL, and
+  check that (RP2350 drive D:, serial `98B507D04D7C9155`) immediately before loading one. While it runs its firmware
+  the Pico isn't on the PC's USB. The UF2 goes on by copying it to D: in BOOTSEL; `flash_nuke.uf2` in git-ignored
+  `downloads/pico/` erases it again. Its Amiga firmware and the name "Amiga-4" are gone.
 - **Power: the PSU or USB, never both.** The shield ties the Pico's USB 5 V (VBUS) to the board's 5 V, so the user's PSU
-  and the PC's USB would be tied together. With the PSU, the USB cables come out; for work from the PC, the Pico's USB
-  powers the board (the Tang's USB can be in as well, both from the PC).
-- BL616 console: COM7, 115200, type slowly (^X then ^C, then Enter) or it ignores input. On 2026-12-19 something
-  outside this session held COM7 after a replug (not the user's Python processes).
+  and the PC's USB would be tied together. With the PSU, the USB cables come out; for work from the PC, the Tang's USB
+  alone powers the board and the Pico (checked 2026-12-19); the Pico's USB can be in as well, both from the PC.
+- BL616 console: COM7, 115200, type slowly (^X then ^C, then Enter) or it ignores input. COM7 is
+  often refused ("Access is denied", cause unknown); a PC reboot freed it once, a replug didn't.
 
-- **Phase 1 Atom bridge built (2026-12-19, `6396e85`), not yet tested on hardware.** SPI link (system control: status,
+- **Phase 1: the bridged Electron works on Acorn-1 (2026-12-19):** built with Gowin 1.9.11.03 and loaded into the
+  FPGA's RAM, it boots and a USB keyboard on the Pico types. Joysticks not tested. The Atom is bridged too but not yet
+  tested with a 1.9.11 build: flash slot 0 still holds the 1.9.12 Atom, which shows random characters. Bridge: SPI link (system control: status,
   set value, IRQ, menu XML; HID: PS/2 keyboard FIFO, joysticks, DB9), PS/2 keyboard sender, 74LV165 emulation (Dock
   v1.00 layout, two joysticks: Pico pad 1 OR DB9 A, pad 2 OR DB9 B), power-up reset held until the Pico releases `R`
-  (3 s timeout without a Pico). Fits (Logic 44%), timing met everywhere, all pins locked as the shield needs. Pico
+  (3 s timeout without a Pico). Fits, timing met, all pins locked as the shield needs. Pico
   firmware unchanged (generic core ID 0; it reads the menu from the core). No OSD or SD-through-FPGA yet, so the Pico
   menu is invisible (Esc/F12 closes it if it opens) and its WiFi settings/ini can't be read.
   **Machine locked to the running core** (`LOCK_MACHINE`): the other cores in flash are release builds that drive the
-  Pico's pins 41/54/56, so they must never start while the Pico runs firmware. The test image is `atom-slot0.bin`
-  (core ID 0, next 0) at flash address 0, in place of the release Beeb; slots 1-3 and the ROMs stay.
+  Pico's pins 41/54/56, so they must never start while the Pico runs firmware. Test images are `--slot0`
+  builds (core ID 0, next 0) at flash address 0, in place of the release Beeb; slots 1-3 and the ROMs stay.
 
 ## To do
 
-1. Test on Acorn-1: flash `atom-slot0.bin` at 0, Pico gets `firmware/acorn_companion_*+acorn0-test.uf2`; check the Atom
-   boots, the Pico finds the core, USB keyboard and joysticks work.
-2. Bridge the Electron, Beeb and Master (their tops in `patch_top.py`/`build_core.sh`), then a full multiboot image
+1. Test the 1.9.11 Atom and the joysticks on Acorn-1; put a working `--slot0` core in flash in place of the 1.9.12 Atom.
+2. Bridge the Beeb and Master (their tops in `patch_top.py`/`build_core.sh`), then a full multiboot image
    and the Machine menu entry back (`LOCK_MACHINE` false).
 3. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 4. PS/2 mouse from the Pico (Atom/Beeb AMX mouse); measure the Pico reboot per multiboot hop.
