@@ -29,3 +29,6 @@
 
 # Flash backups of the boards (copy to the NAS)
 /backups/
+
+# FPGA build output
+/fpga/out/

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- acorn-tango: the menu the FPGA-Companion firmware reads from the core (SPI CMD 8). -->
+<!-- Edit this file, then run: python tools/xml2vhd.py (writes fpga/common/acorn_menu_rom.vhd). -->
+<!-- Value letters are decoded in fpga/common/acorn_sysctrl.vhd. -->
+<config name="Acorn" version="0">
+  <actions>
+    <action name="init">
+      <load file="acorn.ini"/>
+      <set id="R" value="1"/>
+    </action>
+    <action name="ready">
+      <set id="R" value="0"/>
+    </action>
+    <action name="save">
+      <save file="acorn.ini"/>
+    </action>
+    <action name="reset">
+      <set id="R" value="1"/>
+      <delay ms="10"/>
+      <set id="R" value="0"/>
+    </action>
+    <action name="reset_hide">
+      <link action="reset"/>
+      <hide/>
+    </action>
+  </actions>
+
+  <menu label="Acorn">
+    <!-- Machine (id M, 0 BBC Micro, 1 BBC Master, 2 Electron, 3 Atom) comes back when every core has the bridge -->
+    <list label="Co-pro:" id="C" default="0" action="reset">
+      <listentry label="Off" value="0"/>
+      <listentry label="On" value="1"/>
+    </list>
+    <list label="Video:" id="H" default="0" action="reset">
+      <listentry label="HDMI" value="0"/>
+      <listentry label="DVI" value="1"/>
+    </list>
+    <button label="Save settings" action="save"/>
+    <button label="Reset" action="reset_hide"/>
+  </menu>
+</config>
