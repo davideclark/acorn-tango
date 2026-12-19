@@ -34,7 +34,7 @@ don't append) at each milestone.
   valid UF2, the same size as amiga-tango's `ble2b66` (not flashed). The version string is this repo's `git describe`.
 - **Phase 0 done on Acorn-1 (2026-12-19).** Board identified first: Pico answered `name: Amiga-4` (`ble2b64`), Tang
   core read back = `nanomig_v0.22-1-g9c75220+rtc.bin`. Whole 8 MB flash backed up to
-  `backups/acorn1-was-amiga4-flash-8MB-2026-12-19.bin` (md5 137b2406..., git-ignored: **copy to the NAS**).
+  `backups/acorn1-was-amiga4-flash-8MB-2026-12-19.bin` (md5 137b2406..., git-ignored; copied to `\\DS1621plus\Development\acorn-tango\backup\` 2026-12-19, md5 checked).
   MS5351 programmed and saved with hoglet67's `pll P0:35,1217,3125 D0@P0:32,96,125 D1@P0:36,0,1 D2@P0:6,346,625 O0@D0
   O1@D1 O2@D2` + `pll_clk -s` (27 / 24.576 / 135 MHz). Before that all three outputs were **disabled** (at 27 MHz,
   `P0/P1: 32,0,1`, `D0-2: 29,660213,1048575`), so NanoMig doesn't use them; to go back to Amiga, disable them again.
