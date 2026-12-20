@@ -127,6 +127,12 @@ don't append) at each milestone.
   ROMs; must lie in one piece **and in the card's first 4 GB**: MMFS counts 256-byte blocks in 24 bits, beyond that it
   reads, and would write, inside other files. So 226 ADFs of `Games\A` and `Games\B` were moved up the card; backup in `downloads/sdcard/amiga-moved/`.
   Don't delete and copy `BEEB.MMB` again without checking its place: `downloads/sdcard/place_beeb.py` put it there) and `MENU`, `LIB`, `MANPAGES`, `ASA` (Atom). The Master's ADFS partition of that image is not on it.
+- **Web launcher (`web/`, 2026-12-20; looks like amiga-tango's, its own code):** `python web/server.py` -> http://localhost:8082/ (`--lan` for phones). Needs `bleak`.
+  It types on the machine through the Pico's `key` command over this PC's Bluetooth (`pico.py`; holds the Pico's only link until 4 idle
+  minutes, so `tools/*.py` can't connect meanwhile): machine switch, Ctrl+Break, `*DIN`, then `CHAIN`/`*RUN` or Shift+Break. Titles
+  (`library.py`) come from the menu indexes inside the disk collection on this PC: 1215 Beeb titles from disk 0's packed `D.GAMES` (format described there), 603
+  Electron ones from `GAMDATA`. About 40 Beeb titles have a special start in the index that isn't decoded (marked "note"). No Atom titles.
+  Every key was accepted by the board in a first Play (Zalaga, from the Electron, 22 s); **not yet confirmed on the screen by the user**.
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;

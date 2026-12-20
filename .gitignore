@@ -33,3 +33,6 @@
 # FPGA build output
 /fpga/out/
 __pycache__/
+
+# The web launcher: favourites and machine choices
+/web/data/

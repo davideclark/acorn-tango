@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acorn Launcher</title>
+<style>
+  /* Look and page structure from amiga-tango's web/index.html. Server: web/server.py */
+  :root {
+    --bg: #12141a; --panel: #1c1f28; --card: #232733; --line: #343a4a;
+    --text: #e8eaf0; --dim: #9aa1b2; --accent: #ff8a3d; --accent-ink: #1a0f06;
+    --ok: #4cc38a; --bad: #ef5d5d; --warn: #e5b74a; --aga: #7aa7ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0c10; color: var(--text);
+    font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #app { height: 100vh; display: flex; flex-direction: column; background: var(--bg); position: relative; }
+  header { display: flex; gap: 8px; align-items: center; padding: 8px; background: var(--panel);
+    border-bottom: 1px solid var(--line); min-height: 56px; }
+  header h1 { font-size: 18px; margin: 0 6px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header h1.t { color: var(--text); flex: 1; min-width: 0; }
+  header .sp { flex: 1; }
+  button { font: inherit; }
+  .btn { min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card);
+    color: var(--text); font-size: 14px; white-space: nowrap; cursor: pointer; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+  .btn.on { background: #2f6e4c; border-color: var(--ok); }
+  .btn.on.custom { border-color: var(--warn); }
+  .spinner { display: inline-block; width: 18px; height: 18px; margin-right: 10px; vertical-align: -4px; border-radius: 50%;
+    border: 3px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }   /* a title's own choice (not its default) */
+  .btn.danger { border-color: var(--bad); color: var(--bad); }
+  .btn.armed { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .back { min-width: 48px; font-size: 18px; }
+  main { flex: 1; overflow-y: auto; padding: 10px; }
+  footer { display: flex; gap: 10px; align-items: center; padding: 8px; background: var(--panel);
+    border-top: 1px solid var(--line); font-size: 13px; color: var(--dim); }
+  #dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); flex: 0 0 auto; }
+  #dot.ok { background: var(--ok); } #dot.bad { background: var(--bad); }
+  #status { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .note { color: var(--dim); font-size: 13px; }
+  .empty { color: var(--dim); padding: 24px; text-align: center; }
+
+  /* landing */
+  .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; height: 100%; }
+  .tile { border-radius: 18px; border: 3px solid var(--text); padding: 22px; display: flex; flex-direction: column;
+    justify-content: center; gap: 8px; cursor: pointer; min-height: 140px; }
+  .tile b { font-size: 32px; } .tile span { font-size: 15px; }
+  .tile:nth-child(1) { background: #0055aa; } .tile:nth-child(2) { background: #ff8800; color: #1a0f06; border-color: #1a0f06; }
+  .tile:nth-child(3) { background: #8844cc; } .tile:nth-child(4) { background: #229955; }
+
+  /* a section's list */
+  #search { flex: 1; min-width: 0; max-width: 360px; font-size: 15px; padding: 9px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .letters { display: flex; gap: 4px; padding: 6px 8px; overflow-x: auto; background: var(--panel);
+    border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+  .letters button { flex: 0 0 auto; min-width: 38px; height: 38px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); font-size: 15px; font-weight: 600; cursor: pointer; }
+  .letters button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .letters button.star { color: #ffcc33; } .letters button.star.on { color: var(--accent-ink); }
+  .badge.fav { color: #ffcc33; border-color: #ffcc33; } .btn.fav { color: #ffcc33; border-color: #ffcc33; }
+  .btn.busy { opacity: .6; }   /* sent, the Pico not answered yet */
+  .grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); align-content: start; }
+  .row { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: flex;
+    gap: 10px; align-items: center; cursor: pointer; min-height: 68px; }
+  .row:hover { border-color: var(--accent); }
+  .row.off { opacity: .55; }
+  .ico { flex: 0 0 auto; width: 48px; height: 64px; border-radius: 6px; object-fit: cover; background: var(--panel);
+    display: flex; align-items: center; justify-content: center; font: 700 15px/1 ui-monospace, Consolas, monospace; color: var(--dim); }
+  .ico.bbc { background: #2b2b2b; color: #f2e6c8; box-shadow: inset 0 -8px 0 #d23b2e; }
+  .ico.elk { background: #e8dfc4; color: #3a3426; box-shadow: inset 0 -8px 0 #4a9a5b; }
+  .row .t { font-weight: 600; overflow-wrap: anywhere; }
+  .row .s { font-size: 12px; color: var(--dim); }
+  .badges { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 3px; }
+  .badge { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+  .badge.aga { color: var(--aga); border-color: var(--aga); } .badge.warn { color: var(--warn); border-color: var(--warn); }
+  .badge.bad { color: var(--bad); border-color: var(--bad); } .badge.added { color: var(--ok); border-color: var(--ok); }
+
+  /* a title's page */
+  .detail { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .top { display: flex; gap: 16px; align-items: flex-start; }
+  .top img.cover { width: 180px; max-height: 240px; object-fit: contain; border-radius: 8px; flex: 0 0 auto; background: var(--panel); }
+  .facts { color: var(--dim); font-size: 14px; display: grid; gap: 2px; }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex-wrap: wrap; }
+  .seg button { min-height: 36px; padding: 0 10px; font-size: 13px; border: 0; border-right: 1px solid var(--line);
+    background: var(--panel); color: var(--dim); cursor: pointer; }
+  .seg button:last-child { border-right: 0; }
+  .seg button.cur { background: #3a4152; color: var(--text); font-weight: 600; }
+  .seg button.cur.custom { background: var(--warn); color: #1a1400; }
+  img.shot { width: 100%; image-rendering: pixelated; border-radius: 8px; border: 1px solid var(--line); }
+  .desc { white-space: pre-line; }
+  .links { display: flex; gap: 6px; flex-wrap: wrap; }
+  .links a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text); text-decoration: none; font-size: 13px; }
+  h3 { margin: 4px 0 6px; font-size: 13px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+
+  /* the overlay while a command runs, the log, a toast */
+  #overlay { display: none; position: absolute; inset: 0; background: rgba(0,0,0,.55); z-index: 20; align-items: center; justify-content: center; }
+  #overlay.open { display: flex; }
+  #overlay .box { background: var(--panel); border: 2px solid var(--accent); border-radius: 14px; padding: 18px; width: min(640px, 92%); }
+  #overlay h2 { margin: 0 0 6px; color: var(--accent); font-size: 18px; }
+  #overlay pre { max-height: 40vh; overflow: auto; font: 12px/1.4 ui-monospace, Consolas, monospace; color: var(--dim); white-space: pre-wrap; }
+  #log { display: none; position: absolute; left: 8px; right: 8px; bottom: 60px; max-height: 45%; z-index: 15;
+    overflow: auto; background: #000; color: #b8f5c8; font: 12px/1.4 ui-monospace, Consolas, monospace;
+    padding: 8px; border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; }
+  #log.open { display: block; }
+  #toast { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); background: var(--accent); color: var(--accent-ink);
+    padding: 10px 18px; border-radius: 10px; font-weight: 700; z-index: 30; display: none; }
+  .seg { width: fit-content; max-width: 100%; }
+  @media (max-width: 640px) {
+    header { flex-wrap: wrap; } header .sp { display: none; } header #search { flex: 1 1 100%; max-width: none; order: 3; }
+    header h1.t { flex: 1 1 0; } .tiles { gap: 10px; } .tile { padding: 14px; min-width: 0; } .tile b { font-size: 21px; overflow-wrap: anywhere; }
+    footer .btn { padding: 0 10px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="hdr"></header>
+  <div id="sub"></div>
+  <main id="main"><div class="empty">Loading…</div></main>
+  <footer>
+    <span id="dot"></span><span id="status">Connecting to Acorn-1…</span>
+    <button class="btn" id="breakbtn" title="The Break key">Break</button>
+    <button class="btn" id="resetbtn" title="Ctrl+Break: back to the machine's start message">Reset Acorn</button>
+    <button class="btn" id="logbtn">Log</button>
+  </footer>
+  <pre id="log"></pre>
+  <div id="overlay"><div class="box"><h2 id="ovh"></h2><div id="ovs" class="note"></div><pre id="ovlog"></pre>
+    <div style="text-align:right"><button class="btn" id="ovclose">Close</button></div></div></div>
+  <div id="toast"></div>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const NL = String.fromCharCode(10);
+const MAX_ROWS = 400;
+const MACHINES = { beeb: "BBC Micro", master: "Master", electron: "Electron", atom: "Atom" };
+// search-key-begin: title search, the same on every launcher (tools/search_cases.json; tested by tools/test_search_js.js)
+function searchKey(s) {
+  let words = ((s || "").replace(/&/g, " and ").toLowerCase().match(/[a-z0-9]+/g)) || [];
+  if (words.length > 1 && words[0] === "the") words = words.slice(1);
+  if (words.length > 1 && words[words.length - 1] === "the") words = words.slice(0, -1);
+  const roman = { ii: "2", iii: "3", iv: "4", vi: "6", vii: "7", viii: "8", ix: "9" };
+  return words.map(w => roman[w] || w).join("");
+}
+function searchMatches(title, queryKey) { return !queryKey || searchKey(title).includes(queryKey); }
+// search-key-end
+
+let lib = null, favs = new Set(), state = {}, busy = false;
+let view = { name: "landing" }, stack = [];   // the page shown and where Back goes
+
+// ---------------------------------------------------------------- talking to the server
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+}
+function log(lines) { const el = $("#log"); el.textContent += lines.join(NL) + NL; el.scrollTop = el.scrollHeight; }
+function toast(t) { const el = $("#toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", 2500); }
+function setStatus(t, cls) { $("#status").textContent = t; $("#dot").className = cls; }
+
+// a command with the overlay
+async function run(heading, path, body) {
+  if (busy) return;
+  busy = true;
+  $("#ovh").innerHTML = `<span class="spinner"></span>${esc(heading)}…`; $("#ovs").textContent = ""; $("#ovlog").textContent = "";
+  $("#ovclose").style.display = "none"; $("#overlay").classList.add("open");
+  const slow = setTimeout(() => { $("#ovs").textContent = "Finding Acorn-1 over Bluetooth, or changing the machine, can take 20 seconds."; }, 5000);
+  try {
+    const r = await api(path, body);
+    log([`# ${heading}`, ...(r.log || [])]);
+    $("#ovlog").textContent = (r.log || []).join(NL);
+    $("#ovh").textContent = heading + (r.ok ? ": done" : ": failed");
+    if (r.ok) setTimeout(() => $("#overlay").classList.remove("open"), 900); else $("#ovclose").style.display = "";
+  } catch (e) {
+    $("#ovh").textContent = heading + ": " + e; $("#ovclose").style.display = "";
+  } finally { busy = false; clearTimeout(slow); $("#ovs").textContent = ""; refreshState(false); }
+}
+$("#ovclose").onclick = () => $("#overlay").classList.remove("open");
+$("#logbtn").onclick = () => $("#log").classList.toggle("open");
+$("#breakbtn").onclick = () => run("Break", "/api/reset", { how: "break" });
+$("#resetbtn").onclick = () => run("Reset", "/api/reset", { how: "ctrl" });
+
+// connect: ask Acorn-1 itself (when the page is opened); else only what the server knows, so Bluetooth can rest
+async function refreshState(connect) {
+  try {
+    const before = state.machine;
+    state = await api("/api/state" + (connect ? "?connect=1" : ""));
+    if (state.busy) setStatus("Acorn-1 is busy…", "");
+    else if (state.error) setStatus(state.error, "bad");
+    else if (state.machine) setStatus(`Acorn-1 · ${MACHINES[state.machine] || state.machine} · Pico ${state.firmware}${state.connected ? "" : " · Bluetooth resting"}`, "ok");
+    else setStatus("Acorn-1 not asked yet", "");
+    if (state.machine !== before && view.name === "landing") render();
+  } catch (e) { setStatus(`The launcher on the PC doesn't answer: ${e}`, "bad"); }
+}
+
+// ---------------------------------------------------------------- navigation
+function go(name, args = {}) { view.scroll = $("#main").scrollTop; stack.push(view); view = { name, ...args }; return render(); }
+async function back() { view = stack.pop() || { name: "landing" }; await render(); $("#main").scrollTop = view.scroll || 0; }
+function header(title, right = "", sub = "") {
+  $("#hdr").innerHTML = (view.name === "landing" ? "" : `<button class="btn back" data-a="back" title="Back">&lt;</button>`) +
+    `<h1 class="${view.name === "landing" ? "" : "t"}">${esc(title)}</h1>` + right;
+  $("#sub").innerHTML = sub;
+}
+const section = (id) => lib.sections.find(s => s.id === id);
+function render() {
+  const typing = document.activeElement?.id === "search";
+  $("#main").scrollTop = 0;
+  const r = PAGES[view.name]();
+  if (typing && $("#search")) caret();
+  return r;
+}
+function caret() { const i = $("#search"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+// a search finds titles, and disks by their number too
+const found = (t, q) => searchMatches(t.title, q) || (t.section === "disks" && String(t.disk) === view.q.trim());
+function rows(shown, empty) {
+  const total = shown.length;
+  return total ? `<div class="grid">${shown.slice(0, MAX_ROWS).map(rowHtml).join("")}</div>` +
+    (total > MAX_ROWS ? `<div class="empty">${total - MAX_ROWS} more: search to narrow it</div>` : "") : `<div class="empty">${empty}</div>`;
+}
+function rowHtml(t) {
+  const cls = { beeb: "bbc", electron: "elk" }[t.section] || "", b = [];
+  if (favs.has(t.id)) b.push('<span class="badge fav">★</span>');
+  if (t.note) b.push(`<span class="badge warn" title="${esc(t.note)}">note</span>`);
+  const sub = ["disks", "more"].includes(t.section) ? `Disk ${t.disk}` : t.publisher;
+  return `<div class="row" data-a="open" data-k="${esc(t.id)}"><div class="ico ${cls}">${esc(t.section === "disks" ? t.disk : t.title.slice(0, 2).toUpperCase())}</div>
+    <div style="min-width:0"><div class="t">${esc(t.title)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ""}
+    ${b.length ? `<div class="badges">${b.join("")}</div>` : ""}</div></div>`;
+}
+
+// ---------------------------------------------------------------- the pages
+const PAGES = {
+  landing() {
+    const q = searchKey(view.q);
+    header("ACORN LAUNCHER", `<input id="search" type="search" placeholder="Search all titles" value="${esc(view.q || "")}"><span class="sp"></span>
+      <div class="seg" title="The machine that runs now. Press another to change to it">${Object.entries(MACHINES).map(([m, n]) =>
+        `<button data-a="machine" data-m="${m}" class="${m === state.machine ? "cur" : ""}">${n}</button>`).join("")}</div>`);
+    $("#main").innerHTML = q ? rows(lib.sections.flatMap(s => s.titles.filter(t => found(t, q))), "Nothing matches") :
+      `<div class="tiles">${lib.sections.map(s => `<div class="tile" data-a="section" data-s="${s.id}">
+        <b>${esc(s.name)}</b><span>${s.titles.length} entries</span></div>`).join("")}</div>`;
+    $("#search").oninput = (e) => { view.q = e.target.value; render(); };
+  },
+
+  list() {
+    // the star is a filter over the letters: on, only favourites, and only the letters that have some
+    const s = section(view.s), q = searchKey(view.q);
+    const pool = view.fav ? s.titles.filter(t => favs.has(t.id)) : s.titles;
+    const of = (t) => s.id === "disks" ? String(Math.floor(t.disk / 100) * 100) : t.folder;
+    const letters = [...new Set(pool.map(of))];
+    if (!letters.includes(view.letter)) view.letter = letters.includes("A") ? "A" : letters[0];
+    header(s.name, `<input id="search" type="search" placeholder="Search ${esc(s.name.toLowerCase())}" value="${esc(view.q || "")}">`,
+      `<nav class="letters"><button data-a="favmode" class="star${view.fav ? " on" : ""}" title="Favourites only">★</button>${letters.map(l =>
+        `<button data-a="letter" data-l="${esc(l)}" class="${!q && l === view.letter ? "on" : ""}">${esc(l)}</button>`).join("")}</nav>`);
+    $("#main").innerHTML = rows(pool.filter(t => q ? found(t, q) : of(t) === view.letter),
+      q ? "Nothing matches" : view.fav ? "No favourites here yet: open a title and press ☆ Favourite" : "Nothing here yet");
+    $("#search").oninput = (e) => { view.q = e.target.value; render(); };
+  },
+
+  async title() {
+    const k = view.k, t = await api(`/api/title?id=${encodeURIComponent(k)}`);
+    if (view.k !== k) return;                  // left the page meanwhile
+    if (t.error) { header("Not found"); $("#main").innerHTML = `<div class="empty">${esc(t.error)}</div>`; return; }
+    view.t = t;
+    header(t.title);
+    const game = !!t.program, fav = favs.has(t.id);
+    const facts = [["Publisher", t.publisher], ["Disk", `${t.disk} (${t.disk_name})`],
+      ["Second side", t.second != null ? `disk ${t.second}, in drive 2` : ""], ["First side", t.first != null ? `disk ${t.first}, in drive 0` : ""],
+      ["Program", t.program]].filter(([, v]) => v).map(([n, v]) => `<div>${n}: ${esc(v)}</div>`).join("");
+    const notes = [t.note, !game && !t.starts ? "This disk doesn't start by itself: pick a program below." : ""].filter(Boolean);
+    $("#main").innerHTML = `<div class="detail">
+      <div><div class="facts">${facts}</div>
+        ${notes.map(n => `<div class="badge warn" style="display:inline-block;margin-top:6px;white-space:normal">${esc(n)}</div>`).join("")}
+        <div class="acts" style="margin-top:12px">
+          <button class="btn primary" data-a="play">${game || t.starts ? "Play" : "Insert and list"}</button>
+          ${game && t.starts ? `<button class="btn" data-a="playdisk" title="Start the disk itself">Disk's own menu</button>` : ""}
+          <button class="btn${fav ? " fav" : ""}" data-a="fav">${fav ? "★ Favourite" : "☆ Favourite"}</button>
+        </div></div>
+      <div><h3>Machine</h3><div class="seg">${["beeb", "master", "electron"].map(m =>
+        `<button data-a="choose" data-m="${m}" class="${m === t.machine_now ? "cur" + (m !== t.machine_default ? " custom" : "") : ""}">${MACHINES[m]}</button>`).join("")}</div></div>
+      ${t.others.length ? `<div><h3>Also on this disk</h3><div class="links">${t.others.map(o =>
+        `<a href="#" data-a="open" data-k="${esc(o.id)}">${esc(o.title)}</a>`).join("")}</div></div>` : ""}
+      <div><h3>Programs on the disk</h3><div class="links">${t.files.filter(f => f.runs).map(f =>
+        `<a href="#" data-a="runfile" data-f="${esc(f.name)}" title="${f.how === "chain" ? "BASIC" : "Machine code"}, ${f.size} bytes">${esc(f.name.replace(/^\$\./, ""))}</a>`).join("") || '<span class="note">none</span>'}</div></div>
+    </div>`;
+  },
+};
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-a]");
+  if (!b) return;
+  if (b.tagName === "A") e.preventDefault();
+  const a = b.dataset.a, t = view.t;
+  if (a === "back") return back();
+  if (a === "section") return go("list", { s: b.dataset.s });
+  if (a === "letter") { view.letter = b.dataset.l; view.q = ""; return render(); }
+  if (a === "favmode") { view.fav = !view.fav; return render(); }
+  if (a === "open") return go("title", { k: b.dataset.k });
+  if (a === "machine") return run(`Start the ${MACHINES[b.dataset.m]}`, "/api/machine", { machine: b.dataset.m });
+  if (a === "play") return run(`Play ${t.title}`, "/api/play", { id: t.id });
+  if (a === "playdisk") return run(`Start disk ${t.disk_name}`, "/api/play", { id: t.id, mode: "disk" });
+  if (a === "runfile") return run(`Run ${b.dataset.f}`, "/api/play", { id: t.id, file: b.dataset.f });
+  if (a === "choose") { await api("/api/choose", { id: t.id, machine: b.dataset.m }); return render(); }
+  if (a === "fav") {
+    const on = !favs.has(t.id), r = await api("/api/fav", { id: t.id, on });
+    if (r.ok) { favs = new Set(r.favourites); render(); }
+    toast(r.ok ? (on ? "Added to favourites" : "Taken out of favourites") : "Not changed: " + (r.log || []).join(" "));
+  }
+});
+
+(async () => {
+  lib = await api("/api/sections");
+  favs = new Set(lib.favourites);
+  render();
+  refreshState(true);
+  setInterval(() => { if (!busy) refreshState(false); }, 10000);
+})();
+</script>
+</body>
+</html>

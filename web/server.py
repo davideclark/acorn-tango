@@ -1,0 +1,246 @@
+"""The Acorn web launcher: pick a game on this PC (or a phone), and Acorn-1 switches machine, inserts the disk and starts it.
+
+    python web/server.py            then http://localhost:8082/
+    python web/server.py --lan      also for phones and other PCs on the network
+
+Looks and works like amiga-tango's web launcher. The titles come from the disk collection on this PC (library.py), which must
+be the one that is on the card. Acorn-1 is reached over this PC's Bluetooth (pico.py): the launcher types what you would type.
+Favourites and machine choices: web/data/prefs.json."""
+import argparse
+import json
+import os
+import socket
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+import library
+import pico as picolink
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+COLLECTION = os.path.join(HERE, "..", "downloads", "sdcard", "multi_disk_image.img")
+BOOT_WAIT = {"beeb": 2.5, "master": 3.5, "electron": 3.0}      # seconds from Ctrl+Break to the BASIC prompt, with room
+DISK_MACHINES = ("beeb", "master", "electron")                  # the Atom can't read these disks
+BREAKS = {"break": ("Break", 0), "ctrl": ("Ctrl+Break", picolink.CTRL), "shift": ("Shift+Break", picolink.SHIFT)}
+
+
+def start_lines(disk, program=None, how=None):
+    """What to type to start something: the lines, and whether Shift+Break follows.
+    A program on a second side runs from drive 2 with the first side in drive 0, as on a real double-sided disk."""
+    n, first, second = disk["n"], disk.get("first"), disk.get("second")
+    if first is not None:
+        lines = [f"*DIN 0 {first}", f"*DIN 2 {n}", "*DRIVE 2"]
+    else:
+        lines = [f"*DIN 0 {n}"] + ([f"*DIN 2 {second}"] if second is not None else [])
+    if program:
+        name = f":{0 if first is None else 2}.{program}"
+        return lines + [f'CHAIN"{name}"' if how == "chain" else f"*RUN {name}"], False
+    if disk["opt"] and first is None:
+        return lines, True
+    return lines + ["*EXEC !BOOT" if has_boot(disk) else "*CAT"], False
+
+
+def has_boot(disk):
+    return any(f["name"].upper() == "$.!BOOT" for f in disk["files"])
+
+
+class Launcher:
+    def __init__(self, path):
+        self.lib = library.Library(path)
+        self.pico = picolink.Pico()
+        self.prefs_path = os.path.join(HERE, "data", "prefs.json")
+        self.prefs_lock = threading.Lock()
+        self.prefs = {"favourites": [], "machines": {}}
+        if os.path.exists(self.prefs_path):
+            with open(self.prefs_path, encoding="utf-8") as f:
+                self.prefs.update(json.load(f))
+        self.busy = threading.Lock()
+        self.error = ""
+
+    def save_prefs(self):
+        os.makedirs(os.path.dirname(self.prefs_path), exist_ok=True)
+        with open(self.prefs_path + ".new", "w", encoding="utf-8") as f:
+            json.dump(self.prefs, f, indent=1)
+        os.replace(self.prefs_path + ".new", self.prefs_path)
+
+    def favourite(self, tid, on):
+        self.title(tid)
+        with self.prefs_lock:
+            self.prefs["favourites"] = [x for x in self.prefs["favourites"] if x != tid] + ([tid] if on else [])
+            self.save_prefs()
+            return self.prefs["favourites"]
+
+    def choose(self, tid, machine):
+        t = self.title(tid)
+        if machine not in DISK_MACHINES:
+            raise ValueError("no such machine")
+        with self.prefs_lock:
+            self.prefs["machines"].pop(tid, None)
+            if machine != t["machine"]:
+                self.prefs["machines"][tid] = machine
+            self.save_prefs()
+
+    def title(self, tid):
+        t = self.lib.titles.get(tid)
+        if t is None:
+            raise ValueError("no such title")
+        return t
+
+    def view(self, t):
+        d = self.lib.disks[t["disk"]]
+        files = [{"name": f["name"], "how": "chain" if f["basic"] else "run", "size": f["size"],
+                  "runs": f["basic"] or 0x100 <= f["exec"] < 0x8000} for f in d["files"]]
+        others = [{"id": o["id"], "title": o["title"]} for o in self.lib.titles.values()
+                  if o["disk"] == t["disk"] and o["id"] != t["id"] and o["section"] in ("beeb", "electron")]
+        return {**t, "machine_default": t["machine"], "machine_now": self.prefs["machines"].get(t["id"], t["machine"]),
+                "disk_name": d["name"], "second": d.get("second"), "first": d.get("first"), "files": files,
+                "others": sorted(others, key=lambda o: o["title"].lower()), "starts": bool(d["opt"]) or has_boot(d)}
+
+    # ---- things that act on the board: one at a time, each answers with what was done
+    def act(self, work):
+        log = []
+        if not self.busy.acquire(blocking=False):
+            return {"ok": False, "log": ["Acorn-1 is still busy with the last request"]}
+        try:
+            with self.pico.lock:
+                work(log.append)
+            self.error = ""
+            return {"ok": True, "log": log}
+        except picolink.PicoError as e:
+            self.error = str(e)
+            return {"ok": False, "log": log + [str(e)]}
+        finally:
+            self.busy.release()
+
+    def start(self, tid, mode="play", file=None):
+        t = self.title(tid)
+        disk = self.lib.disks[t["disk"]]
+        machine = self.prefs["machines"].get(tid, t["machine"])
+        if file is not None:
+            f = next((x for x in disk["files"] if x["name"] == file), None)
+            if f is None:
+                raise ValueError("no such file")
+            lines, boot = start_lines(disk, file, "chain" if f["basic"] else "run")
+        elif mode == "disk":
+            lines, boot = start_lines(disk)
+        else:
+            lines, boot = start_lines(disk, t["program"], t["how"])
+
+        def work(log):
+            self.pico.switch(machine, log)
+            log("Ctrl+Break")                       # out of whatever runs now, to a fresh BASIC prompt
+            self.pico.press_break(picolink.CTRL)
+            time.sleep(BOOT_WAIT[machine])
+            for line in lines:
+                log(line)
+                self.pico.type(line, machine)
+                time.sleep(0.3)
+            if boot:
+                log("Shift+Break")
+                self.pico.press_break(picolink.SHIFT)
+        return self.act(work)
+
+    def machine(self, name):
+        if name not in picolink.MACHINES:
+            raise ValueError("no such machine")
+
+        def work(log):
+            if not self.pico.switch(name, log):
+                log(f"already running: {name}")
+        return self.act(work)
+
+    def reset(self, how):
+        label, modifier = BREAKS[how]
+
+        def work(log):
+            log(label)
+            self.pico.press_break(modifier)
+        return self.act(work)
+
+    def state(self, connect):
+        if connect:
+            self.act(lambda log: self.pico.running())
+        firmware = next((x.split(":", 1)[1].strip() for x in self.pico.version.splitlines() if x.startswith("firmware:")), "")
+        return {"connected": self.pico.connected(), "busy": self.busy.locked(), "machine": self.pico.machine,
+                "firmware": firmware, "error": self.error}
+
+
+class Handler(BaseHTTPRequestHandler):
+    launcher = None
+
+    def _send(self, code, body, kind="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        l = self.launcher
+        try:
+            if u.path == "/":
+                with open(os.path.join(HERE, "index.html"), "rb") as f:
+                    return self._send(200, f.read(), "text/html")
+            if u.path == "/api/sections":
+                keep = ("id", "section", "title", "publisher", "disk", "folder", "note")
+                return self._send(200, {"sections": [{**s, "titles": [{k: t[k] for k in keep} for t in s["titles"]]}
+                                                     for s in l.lib.sections()], "favourites": l.prefs["favourites"]})
+            if u.path == "/api/title":
+                return self._send(200, l.view(l.title(q.get("id", ""))))
+            if u.path == "/api/state":
+                return self._send(200, l.state(q.get("connect") == "1"))
+            self._send(404, {"error": "not found"})
+        except ValueError as e:
+            self._send(404, {"error": str(e)})
+
+    def do_POST(self):
+        l = self.launcher
+        try:
+            # another web site's page can't send this type without asking first, so it can't press keys here
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                return self._send(415, {"ok": False, "log": ["JSON only"]})
+            b = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 65536)) or b"{}")
+            path = urlparse(self.path).path
+            if path == "/api/play":
+                r = l.start(b["id"], b.get("mode", "play"), b.get("file"))
+            elif path == "/api/machine":
+                r = l.machine(b["machine"])
+            elif path == "/api/reset":
+                r = l.reset(b["how"])
+            elif path == "/api/fav":
+                r = {"ok": True, "favourites": l.favourite(b["id"], b["on"])}
+            elif path == "/api/choose":
+                l.choose(b["id"], b["machine"])
+                r = {"ok": True}
+            else:
+                return self._send(404, {"ok": False, "log": ["not found"]})
+            self._send(200, r)
+        except (ValueError, KeyError) as e:
+            self._send(400, {"ok": False, "log": [f"bad request: {e}"]})
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--disks", default=COLLECTION, help="the disk collection: a BEEB.MMB, or a card image with one")
+    ap.add_argument("--port", type=int, default=8082)
+    ap.add_argument("--lan", action="store_true", help="listen on the network, not just this PC")
+    args = ap.parse_args()
+    Handler.launcher = Launcher(args.disks)
+    server = ThreadingHTTPServer(("0.0.0.0" if args.lan else "127.0.0.1", args.port), Handler)
+    print(f"{len(Handler.launcher.lib.titles)} titles: http://{socket.gethostname() if args.lan else 'localhost'}:{args.port}/", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        Handler.launcher.pico.close()
+
+
+if __name__ == "__main__":
+    main()
