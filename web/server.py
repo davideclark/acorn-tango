@@ -34,6 +34,8 @@ JOYSTICK_TEST = ('10 CLS:PRINT TAB(0,4)"FIRE  LEFT/RIGHT  UP/DOWN"',
                  '20 PRINT TAB(0,6);ADVAL(0)AND3;TAB(6,6);ADVAL(1)DIV256;"   ";TAB(18,6);ADVAL(2)DIV256;"   ":GOTO 20', "RUN")
 # after a line, until the next can be typed: the Atom has no keyboard buffer, so the card must be done first
 LINE_WAIT = {"beeb": 0.3, "master": 0.3, "electron": 0.3, "atom": 1.5}
+FULL_RESET = ("beeb", "master")                                 # these get their ROMs afresh before a game: after Citadel the Beeb had lost BASIC ("Language?")
+FULL_RESET_WAIT = 2.0                                           # until the core's keyboard takes keys again
 DIN_WAIT = 1.2                                                  # after *DIN: keys pressed while the card is busy can get lost
 # the controller's inputs as the Pico names them (padmap.c); what each can do: an Acorn key (USB usage in hex, sent to the
 # core as it is) or a joystick action. The Pico's port 2 is the Acorns' joystick 1
@@ -226,6 +228,12 @@ class Launcher:
         finally:
             self.busy.release()
 
+    def full_reset(self, machine, log):
+        if machine in FULL_RESET:
+            log("full reset")
+            self.pico.full_reset()
+            time.sleep(FULL_RESET_WAIT)
+
     def start(self, tid, mode="play", file=None):
         t = self.title(tid)
         disk = self.lib.disks.get(t["disk"])
@@ -243,7 +251,9 @@ class Launcher:
             lines, boot = start_lines(disk, t["program"], t["how"])
 
         def work(log):
-            self.pico.switch(machine, log)
+            switched = self.pico.switch(machine, log)       # a core just loaded has fresh ROMs
+            if not switched:
+                self.full_reset(machine, log)
             self.live = None
             self.pico.command("padmap clear")       # the last game's controls would press keys into this
             log("Break" if machine == "atom" else "Ctrl+Break")     # out of whatever runs now, to a fresh BASIC prompt
@@ -288,8 +298,14 @@ class Launcher:
         label, modifier = BREAKS[how]
 
         def work(log):
-            log(label)
-            self.pico.reset(self.pico.running()) if how == "ctrl" else self.pico.press_break(modifier)
+            if how == "ctrl":
+                machine = self.pico.running()
+                self.full_reset(machine, log)
+                log(label)
+                self.pico.reset(machine)
+            else:
+                log(label)
+                self.pico.press_break(modifier)
         return self.act(work)
 
     def state(self, connect):

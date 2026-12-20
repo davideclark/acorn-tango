@@ -182,6 +182,12 @@ class Pico:
         self.keys([f"key {k:02x} tap" for k in (CAPS, SHIFT, CTRL)])
         self.press_break(0 if machine == "atom" else CTRL)
 
+    def full_reset(self):
+        """The core's power-up reset: it copies its ROMs from the flash again, which no kind of Break does."""
+        r = self.command("reset")
+        if not r.startswith("OK"):
+            raise PicoError(f"reset: {r}")
+
     def switch(self, machine, log):
         """Change the machine and wait until the Pico, which restarts with it, says it runs."""
         if machine not in MACHINES:
