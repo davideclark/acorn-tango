@@ -176,6 +176,15 @@ class Launcher:
 
     # ---- things that act on the board: one at a time, each answers with what was done
     def act(self, work):
+        r = self._act(work)
+        if r["log"]:                                # when something acted on the board, and what: web/data/actions.log
+            path = os.path.join(HERE, "data", "actions.log")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {'ok' if r['ok'] else 'FAILED'}: {' / '.join(r['log'])}\n")
+        return r
+
+    def _act(self, work):
         log = []
         if not self.busy.acquire(blocking=False):
             return {"ok": False, "log": ["Acorn-1 is still busy with the last request"]}

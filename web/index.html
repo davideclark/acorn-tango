@@ -178,6 +178,7 @@ function setStatus(t, cls) { $("#status").textContent = t; $("#dot").className =
 async function run(heading, path, body) {
   if (busy) return;
   busy = true;
+  document.activeElement?.blur();     // or Space and Enter on the PC's keyboard would press the same button again, in the middle of a game
   $("#ovh").innerHTML = `<span class="spinner"></span>${esc(heading)}…`; $("#ovs").textContent = ""; $("#ovlog").textContent = "";
   $("#ovclose").style.display = "none"; $("#overlay").classList.add("open");
   const slow = setTimeout(() => { $("#ovs").textContent = "Finding Acorn-1 over Bluetooth, or changing the machine, can take 20 seconds."; }, 5000);

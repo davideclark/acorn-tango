@@ -142,7 +142,9 @@ don't append) at each milestone.
   Each title has an editable note on how to start it (`web/notes.json`, in git: commit it when the user has added some).
   **Controls** page per title (`web/controls.json`, in git): the buttons of a USB or Bluetooth pad as Acorn keys or joystick actions, through the Pico's `padmap` command
   (amiga-tango's, live mapping only: the Pico can't read the card here). Play clears the old mapping and sends the title's at the end; the Pico forgets it when it
-  restarts ("Send to the controller now"). Not for 9-pin joysticks, whose signals don't go through the Pico. Tested with a pretend Pico; not yet played with the PS4 pad.
+  restarts ("Send to the controller now"). Not for 9-pin joysticks, whose signals don't go through the Pico. Played with the PS4 pad (USB) by the user 2026-12-20.
+  What the launcher did on the board, with times: `web/data/actions.log` (look there first when a game "resets by itself": the Play button kept the browser's focus
+  until 2026-12-20, so Space or Enter on the PC's keyboard pressed it again).
   Zalaga with the joystick: Space, then J on the game's own title screen (not before), then fire (checked by the user).
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
