@@ -228,6 +228,17 @@ class Launcher:
         finally:
             self.busy.release()
 
+    def copro_off(self, log):
+        """The games are for the machine without its co-processor. Takes effect at the next full reset; the choice saved
+        in the Pico stays, so the machine has it again when it is next started without the launcher."""
+        if "C=1" not in self.pico.command("set").split():
+            return False
+        log("co-processor off")
+        r = self.pico.command("set C 0")
+        if not r.startswith("OK"):
+            raise picolink.PicoError(f"co-processor: {r}")
+        return True
+
     def full_reset(self, machine, log):
         if machine in FULL_RESET:
             log("full reset")
@@ -252,7 +263,8 @@ class Launcher:
 
         def work(log):
             switched = self.pico.switch(machine, log)       # a core just loaded has fresh ROMs
-            if not switched:
+            copro = machine in FULL_RESET and self.copro_off(log)
+            if copro or not switched:
                 self.full_reset(machine, log)
             self.live = None
             self.pico.command("padmap clear")       # the last game's controls would press keys into this

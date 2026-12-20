@@ -137,6 +137,8 @@ don't append) at each milestone.
   **"Language ?" on the Beeb (2026-12-20, after Citadel):** no BASIC found at a reset; Ctrl+Break didn't cure it, a full reset (the Pico's `reset`: ROMs copied from the
   flash again) did (checked by the user). So the launcher does one before each Beeb or Master title and on "Reset Acorn". Cause not found: the core should block writes to BASIC's
   slot, and nothing in Citadel's files was seen to write there. If it comes back, note the game played before; after various games, suspect the core's memory.
+  Before a Beeb or Master title it also switches the co-processor off (`set C 0`, then the full reset); the setting saved in the Pico stays.
+  Stryker's Run on the Master (Machine: Master on its page; better graphics than on the Beeb) checked by the user 2026-12-20.
   The Atom's ROM takes a key only after all others are up (and 0.1 s more): fast typing loses letters (the T of LIST), as on a real one.
   Atom: `*CWD /ASA/MNUG`, `*RUN <number>`, after a plain Break: **Ctrl+Break leaves the Atom's card interface off**; Shift+Break opens the archive's menu.
   No Master section: the collection has two Master versions (Elite, Dunjunz: they start on the Master), its ADFS partition only Panos tools.
