@@ -71,8 +71,8 @@ don't append) at each milestone.
   1 up, 2 down, 4 left, 8 right, 16 fire. Bridge: SPI link (system control: status,
   set value, IRQ, menu XML; HID: PS/2 keyboard FIFO, joysticks, DB9), PS/2 keyboard sender, 74LV165 emulation (Dock
   v1.00 layout, two joysticks: Pico pad 1 OR DB9 A, pad 2 OR DB9 B), power-up reset held until the Pico releases `R`
-  (3 s timeout without a Pico). Fits, timing met, all pins locked as the shield needs. Pico
-  firmware unchanged (generic core ID 0; it reads the menu from the core). No OSD or SD-through-FPGA yet, so the Pico
+  (6 s timeout without a Pico, then the core stays where it is). Fits, timing met, all pins locked as the shield needs. The Pico
+  sees generic core ID 0 and reads the menu from the core. No OSD or SD-through-FPGA yet, so the Pico
   menu is invisible (Esc/F12 closes it if it opens) and its WiFi settings/ini can't be read.
   Test images for RAM are `--slot0` builds (core ID 0, next 0, never hand over).
 
@@ -97,6 +97,12 @@ don't append) at each milestone.
   0x500000 stay upstream's). **Never load one of these cores into RAM on a board whose slots 1-3 hold the release cores**: it could hand
   over to them. New Pico command `machine [beeb|master|electron|atom]` (`rp2040/acorn.c`): kept in the Pico's flash, in the
   sector below the Bluetooth pairings, and sent to each core before it leaves its reset. To identify Acorn-1 before a flash: compare the first 64 KB with `acorn_cores.bin`.
+
+- **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
+  use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
+- New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
+  then the Nano's cable. (The Nano's cable powers the Pico too, so it must come out first.)
+- The user's USB keyboard is an Amiga one, so symbols don't match its labels; a key map is a possible later job.
 
 ## To do
 

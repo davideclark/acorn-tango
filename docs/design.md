@@ -58,6 +58,12 @@ lose nothing we need: audio goes over HDMI, and there's no VGA or PiTube on this
 
 ## 3. Architecture (recommended)
 
+> **As built (2026-12-20), where it differs from the plan below:** there is no wrapper. `fpga/patch_top.py` patches a copy of
+> upstream's top and adds `fpga/common/acorn_tango_bridge.vhd` inside it (a wrapper broke Gowin's SDRAM inference). The reset
+> timeout without a Pico is 6 s, and the core then stays where it is. The shift register image is the Dock's v1.00 layout (two
+> joysticks). The machine choice is kept in the Pico's own flash (`rp2040/acorn.c`), as there is no SD access yet. The Dock's
+> KeyConfig link is tied on inside the cores (`btn3 => '0'`), or they would ignore the machine choice. The PS/2 mouse isn't done.
+
 **Speak the FPGA-Companion (MiSTle) SPI protocol on the FPGA side of each Acorn core**, so the Pico runs the
 FPGA-Companion firmware we already have, as our own copy in `pico/FPGA-Companion` (section 8), with an Acorn profile.
 
@@ -131,6 +137,9 @@ Upstream's build forces `place_option 1` only for 1.9.10. The flash image layout
    (the Pico's SPI pins). Safe only with **the joysticks unplugged and the Pico in BOOTSEL** (all its pins inputs).
 
 ## 6. Plan
+
+> **Status 2026-12-20:** phases 0 and 1 done (the Electron came first), phase 2 done except the mouse and the settings in a
+> visible menu. Next: the OSD overlay. Current state and to-do list: `CLAUDE.md`.
 
 - **Phase 0, board check (no new code):** on the test board, joysticks unplugged, Pico held in BOOTSEL: program the
   MS5351, flash `release_11`'s `tang20k_nodebugger_pitube/multiboot_cores_and_roms.bin`, write the sample SD image to a
