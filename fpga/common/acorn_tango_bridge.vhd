@@ -18,6 +18,7 @@ entity acorn_tango_bridge is
     generic (
         CLK_HZ  : integer := 27_000_000;
         SYNC_JS : boolean := false;   -- see sr165_emu.vhd
+        LOCK_MACHINE : boolean := true;   -- see acorn_sysctrl.vhd
         CORE_ID : integer := 0
     );
     port (
@@ -98,7 +99,7 @@ begin
         );
 
     sysctrl : entity work.acorn_sysctrl
-        generic map (CLK_HZ => CLK_HZ, CORE_ID => CORE_ID, LOCK_MACHINE => true)
+        generic map (CLK_HZ => CLK_HZ, CORE_ID => CORE_ID, LOCK_MACHINE => LOCK_MACHINE)
         port map (
             clk            => clk,
             data_in_strobe => sys_strobe,

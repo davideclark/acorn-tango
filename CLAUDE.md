@@ -23,7 +23,7 @@ don't append) at each milestone.
   It fetches pico-sdk 2.2.0 and BTstack into `toolchain/` (git-ignored) on first use. It needs the ARM GCC 12.2 install,
   cmake, ninja and a host gcc (WinLibs) on the PC.
 - FPGA: `MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -- bash /mnt/c/Users/david/source/repos/acorn-tango/fpga/build_core.sh
-  atom|electron [--baseline|--slot0]` -> `fpga/out/<core>[-baseline|-slot0].bin` (1 MB, git-ignored). Copies upstream
+  beeb|master|electron|atom [--baseline|--slot0]` -> `fpga/out/<core>[-baseline|-slot0].bin` (1 MB, git-ignored). Copies upstream
   to `~/acorn-build/`,
   applies upstream build.sh's patches, then `fpga/patch_top.py` makes the copied top's Dock ports internal and adds
   `fpga/common/acorn_tango_bridge.vhd`; our `fpga/<core>/*.cst` replaces upstream's. A wrapper *above* upstream's top
@@ -92,10 +92,15 @@ don't append) at each milestone.
 - Diagnostic builds (`DEBUG_LEDS=1`) of the Beeb/Master report `c=` = reset released, memory ready, then the keyboard
   controller's state (8 = ready for keys, 10 = gave up); `s=` = bytes received from the Pico.
 
+- **Four-core image built, not yet on the board (2026-12-20):** the cores built without `--slot0` follow the machine chosen on the
+  Pico; `python tools/make_image.py` joins them into `fpga/out/acorn_cores.bin` (4 MB, for flash address 0; the ROMs from
+  0x500000 stay upstream's). **Never load one of these cores into RAM while slots 1-3 hold the release cores**: it could hand
+  over to them. New Pico command `machine [beeb|master|electron|atom]` (`rp2040/acorn.c`): kept in the Pico's flash, in the
+  sector below the Bluetooth pairings, and sent to each core before it leaves its reset. Needs both the image and the new firmware.
+
 ## To do
 
 1. Confirm the DB9 ports on Acorn-1 (Electron: `?&FCC0` / `?&FCD0`, 1 up, 2 down, 4 left, 8 right, 16 fire).
-2. A full multiboot image of the four bridged cores
-   and the Machine menu entry back (`LOCK_MACHINE` false).
+2. Write the four-core image and its Pico firmware to Acorn-1; test every switch and time it; Machine entry in the menu.
 3. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 4. PS/2 mouse from the Pico (Atom/Beeb AMX mouse); measure the Pico reboot per multiboot hop.

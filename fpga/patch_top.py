@@ -14,6 +14,7 @@ level of hierarchy above it breaks Gowin's SDRAM inference). Changes:
   * --core (Beeb, Master): the core's open-collector drive of the keyboard lines is taken out of the copied core (two
     drivers inside the FPGA); its separate ps2_kbd_*_o outputs go to the bridge instead, which joins both ends
   * and rtc.vhd next to it copies the co-processor setting into the CMOS RAM at the end of the reset (see patch_rtc)
+  * --unlock (the cores of the full image): the machine chosen on the Pico decides whether the core hands over
   * the generics named by --off are switched off: per core, the external co-processor (PiTube on the VGA pins),
     I2S, SPDIF and anything else that drives the removed pins (the Electron's I2C on the audio pins)
 """
@@ -45,7 +46,7 @@ BRIDGE = """
     led_pin <= LED_EXPR;   -- the LEDs are active low
 
     acorn_bridge : entity work.acorn_tango_bridge
-        generic map (CLK_HZ => BRIDGE_HZ, SYNC_JS => BRIDGE_SYNC, CORE_ID => G_CORE_ID)
+        generic map (CLK_HZ => BRIDGE_HZ, SYNC_JS => BRIDGE_SYNC, LOCK_MACHINE => BRIDGE_LOCK, CORE_ID => G_CORE_ID)
         port map (
             clk            => BRIDGE_CLK,
             companion_ss   => companion_ss,
@@ -112,7 +113,7 @@ def patch_rtc(path):
     open(path, "w", encoding="latin-1", newline="").write(s)
 
 
-def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi2", core=None):
+def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi2", core=None, unlock=False):
     src = open(path, encoding="utf-8").read()
 
     ent_start = src.index("\nentity ")
@@ -134,6 +135,10 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
             sys.exit(f"port {p} not found")
         decls.append(f"    signal {p} : {m.group(1)};")
         ports = ports[:m.start()] + ports[m.end():]
+    # the Dock's KeyConfig link must be on (low) for the multiboot check to follow the jumpers; here the pin is pulled up
+    tail, n = re.subn(r"(btn3\s*=>\s*)key_conf", r"\1'0'", tail)
+    if n != 1:
+        sys.exit(f"multiboot's btn3 found {n} times")
     ports, n = re.subn(r"(\n\s*)btn1(\s*:)", r"\1btn1_pin\2", ports)
     if n != 1:
         sys.exit("btn1 port not found")
@@ -222,6 +227,7 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
                    "    rtc_mgmt_din <= (others => '0');\n\n")
     clk_name, clk_hz = clk.split("=")
     bridge = bridge.replace("BRIDGE_CLK", clk_name).replace("BRIDGE_HZ", clk_hz).replace("CORE_PHI2", phi2)
+    bridge = bridge.replace("BRIDGE_LOCK", "false" if unlock else "true")
     bridge = bridge.replace("BRIDGE_SYNC", "true" if core else "false")
     k = src.rindex("\nend architecture")
     src = src[:k] + "\n" + bridge + src[k + 1:]
@@ -234,4 +240,4 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     off = args[args.index("--off") + 1].split(",") if "--off" in args else []
     opt = lambda name, default: args[args.index(name) + 1] if name in args else default
-    main(args[0], off, "--debug-leds" in args, opt("--clk", "sys_clk=27000000"), opt("--phi2", "phi2"), opt("--core", None))
+    main(args[0], off, "--debug-leds" in args, opt("--clk", "sys_clk=27000000"), opt("--phi2", "phi2"), opt("--core", None), "--unlock" in args)

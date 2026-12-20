@@ -30,7 +30,7 @@ entity acorn_sysctrl is
     generic (
         CLK_HZ       : integer := 27_000_000;
         CORE_ID      : integer := 0;        -- this core's place in the multiboot chain
-        LOCK_MACHINE : boolean := true      -- phase 1: the jumpers always pick this core (see below)
+        LOCK_MACHINE : boolean := true      -- test builds: the jumpers always pick this core (see below)
     );
     port (
         clk            : in  std_logic;
@@ -50,7 +50,7 @@ entity acorn_sysctrl is
 end entity;
 
 architecture rtl of acorn_sysctrl is
-    constant RESET_TIMEOUT : integer := 3 * CLK_HZ;   -- 3 s
+    constant RESET_TIMEOUT : integer := 6 * CLK_HZ;   -- 6 s: the Pico needs about 3 s to start (2 s of it waiting for the SD card)
 
     signal state       : unsigned(3 downto 0) := (others => '0');
     signal command     : std_logic_vector(7 downto 0) := (others => '0');
@@ -67,7 +67,7 @@ architecture rtl of acorn_sysctrl is
     signal rom_addr    : unsigned(12 downto 0) := (others => '0');
     signal rom_data    : std_logic_vector(7 downto 0) := (others => '0');
 
-    signal val_machine : std_logic_vector(1 downto 0) := "00";
+    signal val_machine : std_logic_vector(1 downto 0) := std_logic_vector(to_unsigned(CORE_ID mod 4, 2));   -- stay here until told otherwise
     signal machine     : std_logic_vector(1 downto 0);
     signal val_copro   : std_logic := '0';
     signal val_dvi     : std_logic := '0';
@@ -82,8 +82,8 @@ begin
     leds          <= leds_r;
     dbg           <= seen_r & seen_status;
 
-    -- Phase 1: only the Atom has the bridge; the other cores in flash are still the release builds, which drive the
-    -- Pico's pins. So the jumpers always pick the running core, and the multiboot check never hands over to them.
+    -- Test builds (--slot0): the other cores in flash may be release builds, which drive the Pico's pins. So the jumpers
+    -- always pick the running core, and the multiboot check never hands over to them.
     machine <= std_logic_vector(to_unsigned(CORE_ID mod 4, 2)) when LOCK_MACHINE else val_machine;
     jumper  <= "11" & '1' & (not val_dvi) & '1' & (not val_copro) & (machine xor "11");
 
@@ -131,6 +131,10 @@ begin
                             if state = 0 then dout <= x"5C"; seen_status <= '1'; end if;
                             if state = 1 then dout <= x"42"; end if;
                             if state = 2 then dout <= x"00"; end if;
+                            if state = 4 then    -- acorn-tango: which core this is, + 8 = it never hands over
+                                dout <= x"A" & '0' & std_logic_vector(to_unsigned(CORE_ID mod 4, 3));
+                                if LOCK_MACHINE then dout(3) <= '1'; end if;
+                            end if;
 
                         when x"01" =>   -- leds
                             if state = 0 then leds_r <= data_in(1 downto 0); end if;

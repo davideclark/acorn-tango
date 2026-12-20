@@ -87,8 +87,9 @@ if [ "$mode" != "--baseline" ]; then
   echo "== adding the acorn-tango bridge"
   F=$REPO/fpga
   [ -n "${top:-}" ] || { echo "no acorn-tango support for $core_name yet" >&2; exit 1; }
+  unlock=--unlock; [ "$mode" = "--slot0" ] && unlock=""   # only the cores of the full image may hand over
   # upstream's top (our copy) gets the bridge; it stays the top module (docs/design.md)
-  python3 "$F/patch_top.py" "$top" --off "$off" --clk "$clk" --phi2 "$phi2" ${bbc_core:+--core "$bbc_core"} ${DEBUG_LEDS:+--debug-leds} ${LED_WALK:+--led-walk}
+  python3 "$F/patch_top.py" "$top" --off "$off" --clk "$clk" --phi2 "$phi2" ${bbc_core:+--core "$bbc_core"} $unlock ${DEBUG_LEDS:+--debug-leds} ${LED_WALK:+--led-walk}
   # our pin file instead of upstream's
   sed -i "/type=\"file.cst\"/d" tang20k.gprj
   files=""
