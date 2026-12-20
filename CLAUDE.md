@@ -118,10 +118,14 @@ don't append) at each milestone.
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
   then the Nano's cable. (The Nano's cable powers the Pico too, so it must come out first.)
-- The user's keyboard is an Amiga one on a USB adapter (amiga-tango `firmware/amigakb`), so symbols don't match its labels (to do 1).
+- **Keyboard layouts (`rp2040/acorn_keys.c`, in `acorn6`, git `b0a193d`; passes a simulation on the PC, NOT yet flashed or tried on Acorn-1):**
+  a key types the symbol printed on it, on every machine. The user's keyboard is an A500 one (UK shape, **US symbols**, two blank keys: pound
+  beside Return, `\` `|` beside left Shift) on a USB adapter (amiga-tango `firmware/amigakb`, USB 2341:8036); any other keyboard is a PC one, UK
+  or US (`keyboard uk|us`). Break = **Del** on the A500 keyboard (user's choice), Pause on a PC's; Copy = Help or left Amiga.
+  Games mode (keys by position): Ctrl + right Alt + K or `keyboard positions|labels`. Kept in the Pico's flash.
 
 ## To do
 
-1. Amiga keyboard layout on the Pico (proposed: match the labels, switchable to positions for games; not decided yet).
+1. Flash and try the keyboard layouts on Acorn-1; put the games mode and UK/US in the menu at the next core build.
 2. SD access for the Pico (WiFi, disk images); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
