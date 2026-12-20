@@ -66,7 +66,9 @@ don't append) at each milestone.
 
 - **Phase 1: the bridged Electron and Atom work on Acorn-1 (2026-12-19):** built with Gowin 1.9.11.03 and loaded into
   the FPGA's RAM, both start, and a USB keyboard on the Pico types on the Electron. A USB joystick and pad work on the Electron
-  (2026-12-19); the DB9 ports are not confirmed yet. Bridge: SPI link (system control: status,
+  (2026-12-19); a 9-pin joystick works in both DB9 ports, all directions and fire
+  (2026-12-20; which port is joystick 1 wasn't noted, by design it is port A). Electron test addresses: `?&FCC0` / `?&FCD0`,
+  1 up, 2 down, 4 left, 8 right, 16 fire. Bridge: SPI link (system control: status,
   set value, IRQ, menu XML; HID: PS/2 keyboard FIFO, joysticks, DB9), PS/2 keyboard sender, 74LV165 emulation (Dock
   v1.00 layout, two joysticks: Pico pad 1 OR DB9 A, pad 2 OR DB9 B), power-up reset held until the Pico releases `R`
   (3 s timeout without a Pico). Fits, timing met, all pins locked as the shield needs. Pico
@@ -98,7 +100,6 @@ don't append) at each milestone.
 
 ## To do
 
-1. Confirm the DB9 ports on Acorn-1 (Electron: `?&FCC0` / `?&FCD0`, 1 up, 2 down, 4 left, 8 right, 16 fire).
-2. Time the machine switch itself and shorten it (the Pico waits 2 s for an SD card at each step).
-3. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
-4. PS/2 mouse from the Pico (Atom/Beeb AMX mouse); measure the Pico reboot per multiboot hop.
+1. Time the machine switch itself and shorten it (the Pico waits 2 s for an SD card at each step).
+2. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
+3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse); measure the Pico reboot per multiboot hop.
