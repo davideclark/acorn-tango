@@ -185,11 +185,13 @@ class Pico:
                 return self.machine
         raise PicoError("the Pico doesn't say which machine runs")
 
-    def keys(self, commands, hold=0, fast=False):
+    def keys(self, commands, hold=0, fast=False, pause=0):
         with self.lock:
             self.connect()
             try:
                 for group in batches(commands) if fast else [[c] for c in commands]:
+                    if pause:
+                        time.sleep(pause)
                     for c, r in zip(group, self.batch(group), strict=True):
                         if not r.startswith("OK"):
                             raise PicoError(f"{c}: {r}")
@@ -201,7 +203,9 @@ class Pico:
     def type(self, text, machine):
         # grouped keys garble lines on the Electron and the Atom: the Pico's queue then holds keys too briefly or too close
         # together for them (an Electron simulation lost most of 'OS."DIN 0 912":OS."EXEC !BOOT"'; one key a message: none)
-        self.keys(key_commands(text, machine), fast=machine in ("beeb", "master"))
+        # and on the Electron a key message that arrives within about 6 ms of the last loses keys (Bluetooth sometimes
+        # delivers them that close: "Bad command"); from 10 ms on none were lost, so 40 ms
+        self.keys(key_commands(text, machine), fast=machine in ("beeb", "master"), pause=0.04 if machine == "electron" else 0)
 
     def press_break(self, modifier=0):
         """Shift stays down for a while: the disk ROM looks at it late in the restart, later on the Electron than on the Beeb."""
