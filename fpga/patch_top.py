@@ -13,9 +13,11 @@ level of hierarchy above it breaks Gowin's SDRAM inference). Changes:
   * the bridge runs on the clock named by --clk (default sys_clk=27000000; the Beeb and Master's sys_clk is 135 MHz)
   * --core (Beeb, Master): the core's open-collector drive of the keyboard lines is taken out of the copied core (two
     drivers inside the FPGA); its separate ps2_kbd_*_o outputs go to the bridge instead, which joins both ends
+  * and rtc.vhd next to it copies the co-processor setting into the CMOS RAM at the end of the reset (see patch_rtc)
   * the generics named by --off are switched off: per core, the external co-processor (PiTube on the VGA pins),
     I2S, SPDIF and anything else that drives the removed pins (the Electron's I2C on the audio pins)
 """
+import os
 import re
 import sys
 
@@ -91,6 +93,17 @@ def patch_bbc_core(path):
         s, m = re.subn(rf"\n\s*{p}\s*<=\s*'0' when[^;]*;", "", s)
         if (n, m) != (1, 1):
             sys.exit(f"{path}: {p} port/driver found {n}/{m} times")
+    open(path, "w", encoding="latin-1", newline="").write(s)
+
+
+def patch_rtc(path):
+    """The CMOS RAM takes the co-processor setting from the jumpers in the first clocks after configuration, when the
+    jumpers haven't been read in yet (all 0 = co-processor on), and never again. With the Dock its battery-backed RAM
+    then overrides that; here nothing does. So wait in INIT for the whole power-up reset and copy it at the end."""
+    s = open(path, encoding="latin-1", newline="").read()
+    s, n = re.subn(r"if hard_reset_n = '0' and hard_reset_n_last = '1' then", "if hard_reset_n = '0' then", s)
+    if n != 1:
+        sys.exit(f"{path}: the CMOS init condition was found {n} times")
     open(path, "w", encoding="latin-1", newline="").write(s)
 
 
@@ -181,6 +194,7 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
     host = ""
     if core:
         patch_bbc_core(core)
+        patch_rtc(os.path.join(os.path.dirname(core), "rtc.vhd"))
         src, n = re.subn(r"(\n\s*)ps2_kbd_data\s*=>\s*ps2_data,",
                          r"\g<0>\1ps2_kbd_clk_o   => ps2_host_clk,\1ps2_kbd_data_o  => ps2_host_data,", src)
         if n != 1:

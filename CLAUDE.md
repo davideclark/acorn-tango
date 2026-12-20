@@ -78,10 +78,17 @@ don't append) at each milestone.
   Pico's pins 41/54/56, so they must never start while the Pico runs firmware. Test images are `--slot0`
   builds (core ID 0, next 0) at flash address 0, in place of the release Beeb; slots 1-3 and the ROMs stay.
 
+- **Beeb and Master bridged (`--slot0`, Gowin 1.9.11.03, timing met), run from RAM on Acorn-1:** the Beeb starts and a USB
+  keyboard types on it. The Master starts ("Acorn MOS ... MMFS ... BASIC") but **its keyboard doesn't work yet** (cause
+  unknown). Their bridge runs on `clock_48`; `fpga/common/ps2_dev.vhd` answers the keyboard commands these cores send.
+  `patch_top.py` also makes the Master copy the co-processor setting to its CMOS RAM at the end of the reset
+  (before that it always started in the co-processor). The Electron and Atom were rebuilt with the same files but those
+  builds haven't run on the board; flash slot 0 still holds the earlier Electron.
+
 ## To do
 
 1. Confirm the DB9 ports on Acorn-1 (Electron: `?&FCC0` / `?&FCD0`, 1 up, 2 down, 4 left, 8 right, 16 fire).
-2. Bridge the Beeb and Master (their tops in `patch_top.py`/`build_core.sh`), then a full multiboot image
+2. Fix the Master's keyboard, then a full multiboot image
    and the Machine menu entry back (`LOCK_MACHINE` false).
 3. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 4. PS/2 mouse from the Pico (Atom/Beeb AMX mouse); measure the Pico reboot per multiboot hop.
