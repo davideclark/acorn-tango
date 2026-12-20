@@ -154,7 +154,7 @@ class Pico:
                 return self.machine
         raise PicoError("the Pico doesn't say which machine runs")
 
-    def keys(self, commands):
+    def keys(self, commands, hold=0):
         with self.lock:
             self.connect()
             try:
@@ -162,6 +162,7 @@ class Pico:
                     r = self.command(c)
                     if not r.startswith("OK"):
                         raise PicoError(f"{c}: {r}")
+                time.sleep(hold)
             finally:
                 if self.connected():
                     self.command("key release")     # never leave Shift down
@@ -170,8 +171,9 @@ class Pico:
         self.keys(key_commands(text, machine))
 
     def press_break(self, modifier=0):
+        """Shift stays down for a while: the disk ROM looks at it late in the restart, later on the Electron than on the Beeb."""
         tap = [f"key {BREAK:02x} tap"]
-        self.keys([f"key {modifier:02x} down"] + tap if modifier else tap)
+        self.keys([f"key {modifier:02x} down"] + tap if modifier else tap, hold=2 if modifier == SHIFT else 0)
 
     def reset(self, machine=None):
         """Ctrl+Break (the Atom: Break, because with Ctrl it leaves its card interface off), after letting go of what a real keyboard may hold down: Break doesn't clear held keys in these cores,
