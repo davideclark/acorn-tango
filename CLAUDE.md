@@ -139,6 +139,8 @@ don't append) at each milestone.
   **"Language ?" on the Beeb (2026-12-20, after Citadel):** no BASIC found at a reset; Ctrl+Break didn't cure it, a full reset (the Pico's `reset`: ROMs copied from the
   flash again) did (checked by the user). So the launcher does one before each Beeb or Master title and on "Reset Acorn". Cause not found: the core should block writes to BASIC's
   slot, and nothing in Citadel's files was seen to write there. If it comes back, note the game played before; after various games, suspect the core's memory.
+  On the Electron a disk's own start is typed (`OS."EXEC !BOOT"`, or RUN/LOAD as its boot option says) instead of Shift+Break: Elite on 912 ended at `>` twice with Shift+Break
+  on the board (cause not seen); in an Electron simulation (6502, this core's ROMs, MMFS, the card image) all 251 such disks start the same either way.
   Disks from 511 on are for the Electron (the launcher had some under Beeb: Elite on 912 crashed after its title picture on the Beeb and Master, 2026-12-20).
   The full reset needs no Ctrl+Break after it (BASIC after 3 s on the Beeb, 4 s on the Master).
   Before a Beeb or Master title it also switches the co-processor off (`set C 0`, then the full reset); the setting saved in the Pico stays.

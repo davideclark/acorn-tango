@@ -51,10 +51,13 @@ def file_page(f):
     return f["load"] if f["load"] & 0xFF == 0 and 0xE00 <= f["load"] <= 0x7000 else 0x1900
 
 
-def start_lines(disk, program=None, how=None, page=None):
+def start_lines(disk, program=None, how=None, page=None, machine=None):
     """What to type to start something, and whether Shift+Break follows. All in one BASIC line: keys typed while a *DIN
     reads the card get lost, so separate lines need long pauses between them."""
     lines, boot = start_commands(disk, program, how, page)
+    if boot and machine == "electron":
+        # what Shift+Break would do, without relying on the Electron to notice Shift (Elite on 912 ended at the prompt)
+        lines, boot = lines + [{1: "*LOAD !BOOT", 2: "*RUN !BOOT", 3: "*EXEC !BOOT"}[disk["opt"]]], False
     return [":".join(f'OS."{x[1:]}"' if x.startswith("*") else x for x in lines)], boot
 
 
@@ -273,9 +276,9 @@ class Launcher:
                 raise ValueError("no such file")
             lines, boot = start_lines(disk, file, "chain", file_page(f)) if f["basic"] else start_lines(disk, file, "run")
         elif mode == "disk":
-            lines, boot = start_lines(disk)
+            lines, boot = start_lines(disk, machine=machine)
         else:
-            lines, boot = start_lines(disk, t["program"], t["how"], t["page"])
+            lines, boot = start_lines(disk, t["program"], t["how"], t["page"], machine)
 
         def work(log):
             switched = self.pico.switch(machine, log)       # a core just loaded has fresh ROMs
