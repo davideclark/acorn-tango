@@ -161,9 +161,9 @@ don't append) at each milestone.
   from Wikipedia. The Atom has no picture source. `web/instructions.py` reads instructions from the disks when a title's page opens (nothing stored). The user's own
   descriptions: `web/descriptions.json` (in git); own or removed pictures: `web/data/` (not in git).
   Zalaga with the joystick: Space, then J on the game's own title screen (not before), then fire (checked by the user).
-- **Bad Apple (Bitshifters demo, disk 360; 2026-12-20): the whole film is on the card and in the PC's image (compared: identical, `BEEB.MMB` still in one piece at its place); not yet tried on the board.** The collection has only side 1 (it crashed after 1:41). `tools/bad_apple.py
+- **Bad Apple (Bitshifters demo, disk 360; 2026-12-20): the whole film is on the card and in the PC's image (compared: identical, `BEEB.MMB` still in one piece at its place); plays very well on Acorn-1 (user, 2026-12-20).** The collection has only side 1 (it crashed after 1:41). `tools/bad_apple.py
   <BEEB.MMB or .img> [--write]` puts side 2 into the empty disk 361 in place and changes two bytes of the player; it was run on the card's `BEEB.MMB` **and** on
-  `downloads/sdcard/multi_disk_image.img`, and the launcher types `DIN 0 360` and `DIN 2 361`. Uneven music, likely cause (seen in a 6502 simulation, not yet checked on the
+  `downloads/sdcard/multi_disk_image.img`, and the launcher types `DIN 0 360` and `DIN 2 361`. Uneven music, cause (found in a 6502 simulation; the fix works on the
   board): the player's sound routine ends with `CLI`, so the picture's timer can interrupt the music routine; if the timer starts at an unlucky moment of the screen's
   cycle, up to 34 of 50 beats a second are left out. With the two bytes changed (`PHP`/`PLP`) none were, over the whole film, at any moment tried.
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
