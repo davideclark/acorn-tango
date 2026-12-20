@@ -138,8 +138,8 @@ Upstream's build forces `place_option 1` only for 1.9.10. The flash image layout
 
 ## 6. Plan
 
-> **Status 2026-12-20:** phases 0 and 1 done (the Electron came first), phase 2 done except the mouse and the settings in a
-> visible menu. Next: the OSD overlay. Current state and to-do list: `CLAUDE.md`.
+> **Status 2026-12-20:** phases 0 and 1 done (the Electron came first), phase 2 done except the mouse, and the OSD overlay
+> of phase 3 (in front of the HDMI encoder). Next: SD access for the Pico. Current state and to-do list: `CLAUDE.md`.
 
 - **Phase 0, board check (no new code):** on the test board, joysticks unplugged, Pico held in BOOTSEL: program the
   MS5351, flash `release_11`'s `tang20k_nodebugger_pitube/multiboot_cores_and_roms.bin`, write the sample SD image to a

@@ -53,7 +53,7 @@ don't append) at each milestone.
   not to a Dock: after `openFPGALoader --reset` it read as jumpers = core 2 (Electron); after a real power-on it reads
   all "off" = core 0, and the **Beeb** boots ("BBC Computer 32K ... Model B MMFS SWRAM MM BASIC"). No keyboard yet
   (expected).
-- **Acorn-1's Pico runs our firmware** (`acorn2`), so it drives the SPI pins and is **not** in BOOTSEL after a
+- **Acorn-1's Pico runs our firmware** (`acorn3`), so it drives the SPI pins and is **not** in BOOTSEL after a
   power-on. Release and `--baseline` cores drive the same pins (41/54/56): run them only with the Pico in BOOTSEL, and
   check that (RP2350 drive D:, serial `98B507D04D7C9155`) immediately before loading one. While it runs its firmware
   the Pico isn't on the PC's USB. The UF2 goes on by copying it to D: in BOOTSEL; `flash_nuke.uf2` in git-ignored
@@ -72,8 +72,8 @@ don't append) at each milestone.
   set value, IRQ, menu XML; HID: PS/2 keyboard FIFO, joysticks, DB9), PS/2 keyboard sender, 74LV165 emulation (Dock
   v1.00 layout, two joysticks: Pico pad 1 OR DB9 A, pad 2 OR DB9 B), power-up reset held until the Pico releases `R`
   (6 s timeout without a Pico, then the core stays where it is). Fits, timing met, all pins locked as the shield needs. The Pico
-  sees generic core ID 0 and reads the menu from the core. No OSD or SD-through-FPGA yet, so the Pico
-  menu is invisible (Esc/F12 closes it if it opens) and its WiFi settings/ini can't be read.
+  sees generic core ID 0 and reads the menu from the core. No SD-through-FPGA yet, so the Pico's
+  ini files (WiFi, menu settings) can't be read or saved.
   Test images for RAM are `--slot0` builds (core ID 0, next 0, never hand over).
 
 - **Beeb and Master bridged (`--slot0`, Gowin 1.9.11.03, timing met), run from RAM on Acorn-1:** the Beeb starts and a USB
@@ -89,8 +89,8 @@ don't append) at each milestone.
 - Diagnostic builds (`DEBUG_LEDS=1`) of the Beeb/Master report `c=` = reset released, memory ready, then the keyboard
   controller's state (8 = ready for keys, 10 = gave up); `s=` = bytes received from the Pico.
 
-- **Four-core image on Acorn-1 (2026-12-20):** flash 0-4 MB = `acorn_cores.bin` (md5 60196f8d..., read back identical; the ROMs
-  match the release), Pico = `acorn2` (git `53dd1bb`). Switched master, electron, atom, beeb, electron with
+- **Four-core image on Acorn-1 (2026-12-20):** flash 0-4 MB = `acorn_cores.bin` (md5 d238cac3..., git `616c885`, read back identical;
+  the ROMs match the release), Pico = `acorn3` (git `a368e4e`). Switched master, electron, atom, beeb, electron with
   `python tools/switch_machine.py <machine> ...` (Bluetooth): all 5 reached, each within 18 s including the Bluetooth reconnects.
   The choice survives a power cycle (the Electron came back by itself). The cores built without `--slot0` follow the machine chosen on the
   Pico; `python tools/make_image.py` joins them into `fpga/out/acorn_cores.bin` (4 MB, for flash address 0; the ROMs from
@@ -98,14 +98,22 @@ don't append) at each milestone.
   over to them. New Pico command `machine [beeb|master|electron|atom]` (`rp2040/acorn.c`): kept in the Pico's flash, in the
   sector below the Bluetooth pairings, and sent to each core before it leaves its reset. To identify Acorn-1 before a flash: compare the first 64 KB with `acorn_cores.bin`.
 
+- **On-screen menu works on all four machines (2026-12-20, checked by the user):** `fpga/common/acorn_osd.vhd`; `patch_top.py --osd`
+  puts `acorn_osd_mix` in front of the HDMI encoder (the same `hdmi.vhd` in all four cores) and passes its signals down through
+  the levels above. 128x64 at 3x3 screen pixels, white on dark blue. Opens with F12, which is **Shift+Help** on the user's A500
+  keyboard adapter (Ctrl+Help = Shift+F12 = the Companion's system menu). Menu > Machine has a button per machine; an action that sets `M`
+  also saves it in the Pico's flash (`acorn_choose`). The shell's `key` command goes straight to the core and can't open the menu.
+  Open: "Save settings" fails without SD, so Co-pro/Video go back to their defaults at a power-off or machine change; the
+  Machine menu doesn't mark the running machine.
+
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
   then the Nano's cable. (The Nano's cable powers the Pico too, so it must come out first.)
-- The user's USB keyboard is an Amiga one, so symbols don't match its labels; a key map is a possible later job.
+- The user's keyboard is an Amiga one on a USB adapter (amiga-tango `firmware/amigakb`), so symbols don't match its labels; a key map is a possible later job.
 
 ## To do
 
 1. Time the machine switch itself and shorten it (the Pico waits 2 s for an SD card at each step).
-2. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
+2. SD access for the Pico (saved settings, WiFi, disk images), or keep the menu settings in the Pico's flash; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse); measure the Pico reboot per multiboot hop.
