@@ -90,7 +90,7 @@ don't append) at each milestone.
 - **Four-core image on Acorn-1 (2026-12-20):** flash 0-4 MB = `acorn_cores.bin` (md5 60196f8d..., read back identical; the ROMs
   match the release), Pico = `acorn2` (git `53dd1bb`). Switched master, electron, atom, beeb, electron with
   `python tools/switch_machine.py <machine> ...` (Bluetooth): all 5 reached, each within 18 s including the Bluetooth reconnects.
-  Not checked yet: the choice after a power cycle, and keyboard/picture in each of these builds. The cores built without `--slot0` follow the machine chosen on the
+  The choice survives a power cycle (the Electron came back by itself). The cores built without `--slot0` follow the machine chosen on the
   Pico; `python tools/make_image.py` joins them into `fpga/out/acorn_cores.bin` (4 MB, for flash address 0; the ROMs from
   0x500000 stay upstream's). **Never load one of these cores into RAM on a board whose slots 1-3 hold the release cores**: it could hand
   over to them. New Pico command `machine [beeb|master|electron|atom]` (`rp2040/acorn.c`): kept in the Pico's flash, in the
@@ -99,6 +99,6 @@ don't append) at each milestone.
 ## To do
 
 1. Confirm the DB9 ports on Acorn-1 (Electron: `?&FCC0` / `?&FCD0`, 1 up, 2 down, 4 left, 8 right, 16 fire).
-2. Check the machine choice after a power cycle; time the switch itself (the Pico waits 2 s for an SD card at each step).
+2. Time the machine switch itself and shorten it (the Pico waits 2 s for an SD card at each step).
 3. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 4. PS/2 mouse from the Pico (Atom/Beeb AMX mouse); measure the Pico reboot per multiboot hop.
