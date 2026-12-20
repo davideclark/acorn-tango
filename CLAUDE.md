@@ -89,7 +89,7 @@ don't append) at each milestone.
 - Diagnostic builds (`DEBUG_LEDS=1`) of the Beeb/Master report `c=` = reset released, memory ready, then the keyboard
   controller's state (8 = ready for keys, 10 = gave up); `s=` = bytes received from the Pico.
 
-- **Four-core image on Acorn-1 (2026-12-20):** flash 0-4 MB = `acorn_cores.bin` (md5 d238cac3..., git `616c885`, read back identical;
+- **Four-core image on Acorn-1 (2026-12-20):** flash 0-4 MB = `acorn_cores.bin` (md5 3bc9e4e2..., Electron and Atom from git `bce806b`, Beeb and Master from `616c885`, read back identical;
   the ROMs match the release), Pico then = `acorn5` (git `6e28cde`). Switched master, electron, atom, beeb, electron with
   `python tools/switch_machine.py <machine> ...` (Bluetooth): all 5 reached, each within 18 s including the Bluetooth reconnects.
   The choice survives a power cycle (the Electron came back by itself). The cores built without `--slot0` follow the machine chosen on the
@@ -110,7 +110,7 @@ don't append) at each milestone.
 - **Fast switching (2026-12-20):** `acorn_hop()` steps through the chain to the saved machine first thing after the Pico's start (it
   used to restart itself at every core, about 3 s a step) and there is no 2 s wait for an SD card. Measured with `machine`: 50 ms
   from the Pico's start without steps, 0.5 s with two; `switch_machine.py`'s 16-17 s is the PC's Bluetooth reconnect.
-- **Dead Electron with a blank screen, cause found and fixed in the core (2026-12-20; the fixed cores are not in the flash yet):** the memory controller ignores a write that comes
+- **Dead Electron with a blank screen, cause found and fixed in the core (2026-12-20; fixed Electron and Atom are in Acorn-1's flash, the Atom's start not yet checked on screen):** the memory controller ignores a write that comes
   during a refresh, and the Electron and Atom refresh in step with the processor clock also while their ROMs are copied from the flash, so on some starts the copy
   was damaged (21 of 100 resets; with the fix 0 of 100). `patch_refresh()` in `patch_top.py` stops the refresh during the copy. The Beeb and Master don't refresh that way. A start
   with `DEBUG_LEDS=1` reports two checksums of the ROMs (from the flash, read back from memory; both F38E when right) and what the processor runs.
