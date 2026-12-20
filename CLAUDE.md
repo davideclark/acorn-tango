@@ -89,7 +89,7 @@ don't append) at each milestone.
 - Diagnostic builds (`DEBUG_LEDS=1`) of the Beeb/Master report `c=` = reset released, memory ready, then the keyboard
   controller's state (8 = ready for keys, 10 = gave up); `s=` = bytes received from the Pico.
 
-- **Four-core image on Acorn-1 (2026-12-20):** flash 0-4 MB = `acorn_cores.bin` (md5 3bc9e4e2..., Electron and Atom from git `bce806b`, Beeb and Master from `616c885`, read back identical;
+- **Four-core image on Acorn-1 (2026-12-20):** flash 0-4 MB = `acorn_cores.bin` (md5 3bc9e4e2..., copy on the NAS: `\\DS1621plus\Development\acorn-tango\backup\acorn1-cores-2026-12-20.bin`, Electron and Atom from git `bce806b`, Beeb and Master from `616c885`, read back identical;
   the ROMs match the release), Pico then = `acorn5` (git `6e28cde`). Switched master, electron, atom, beeb, electron with
   `python tools/switch_machine.py <machine> ...` (Bluetooth): all 5 reached, each within 18 s including the Bluetooth reconnects.
   The choice survives a power cycle (the Electron came back by itself). The cores built without `--slot0` follow the machine chosen on the
