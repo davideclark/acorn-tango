@@ -131,14 +131,18 @@ don't append) at each milestone.
   It types on the machine through the Pico's `key` command over this PC's Bluetooth (`pico.py`; holds the Pico's only link until 4 idle
   minutes, so `tools/*.py` can't connect meanwhile): machine switch, Ctrl+Break, `*DIN`, then `CHAIN`/`*RUN` or Shift+Break. Titles
   (`library.py`) come from the menu indexes inside the disk collection on this PC: 1215 Beeb titles from disk 0's packed `D.GAMES` (format described there), 603
-  Electron ones from `GAMDATA`, 1105 Atom ones from the archive's own menu (`atom.py`; format described there). About 40 Beeb titles have a special start in the index that isn't decoded (marked "note").
+  Electron ones from `GAMDATA`, 1105 Atom ones from the archive's own menu (`atom.py`; format described there).
   Zalaga started from the page with the Electron running (22 s, checked by the user); a second-side Beeb title too (Missile Strike); an Electron title too (Chuckie Egg: Shift has to stay down about 2 s after Break there); an Atom title loads (so the Atom reads this card), Galaxians played (keys in its note).
-  After `*DIN` it waits 1.2 s: typed 0.3 s later, the next line lost its first letters (Citadel: "Mistake"; the wait fixed it, checked by the user).
+  All commands go in one BASIC line (`OS."DIN 0 161":...:PA.=&1900:CH."..."`), and the keys in groups of up to about 15 per Bluetooth message (not for the Atom), so nothing waits
+  between lines. The reason it used to:
+  after `*DIN` it waited 1.2 s: typed 0.3 s later, the next line lost its first letters (Citadel: "Mistake"; the wait fixed it, checked by the user).
   **"Language ?" on the Beeb (2026-12-20, after Citadel):** no BASIC found at a reset; Ctrl+Break didn't cure it, a full reset (the Pico's `reset`: ROMs copied from the
   flash again) did (checked by the user). So the launcher does one before each Beeb or Master title and on "Reset Acorn". Cause not found: the core should block writes to BASIC's
   slot, and nothing in Citadel's files was seen to write there. If it comes back, note the game played before; after various games, suspect the core's memory.
   Before a Beeb or Master title it also switches the co-processor off (`set C 0`, then the full reset); the setting saved in the Pico stays.
   Stryker's Run on the Master (Machine: Master on its page; better graphics than on the Beeb) checked by the user 2026-12-20.
+  Before `CHAIN` it types `PAGE=&1900` (or the title's own address, from the table in `D.GAMES`), as the disks' menus do: BASIC starts lower here, and machine code
+  kept behind a BASIC program is called at fixed addresses (Mr Ee: error at line 50).
   The Atom's ROM takes a key only after all others are up (and 0.1 s more): fast typing loses letters (the T of LIST), as on a real one.
   Atom: `*CWD /ASA/MNUG`, `*RUN <number>`, after a plain Break: **Ctrl+Break leaves the Atom's card interface off**; Shift+Break opens the archive's menu.
   No Master section: the collection has two Master versions (Elite, Dunjunz: they start on the Master), its ADFS partition only Panos tools.

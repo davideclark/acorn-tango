@@ -36,7 +36,7 @@ JOYSTICK_TEST = ('10 CLS:PRINT TAB(0,4)"FIRE  LEFT/RIGHT  UP/DOWN"',
 LINE_WAIT = {"beeb": 0.3, "master": 0.3, "electron": 0.3, "atom": 1.5}
 FULL_RESET = ("beeb", "master")                                 # these get their ROMs afresh before a game: after Citadel the Beeb had lost BASIC ("Language?")
 FULL_RESET_WAIT = 2.0                                           # until the core's keyboard takes keys again
-DIN_WAIT = 1.2                                                  # after *DIN: keys pressed while the card is busy can get lost
+DIN_WAIT = 1.2                                                  # a *DIN has finished with the card
 # the controller's inputs as the Pico names them (padmap.c); what each can do: an Acorn key (USB usage in hex, sent to the
 # core as it is) or a joystick action. The Pico's port 2 is the Acorns' joystick 1
 PAD_INPUTS = ("up", "down", "left", "right", "lup", "ldown", "lleft", "lright", "cross", "circle", "square", "triangle",
@@ -46,8 +46,20 @@ PAD_PORT = {"1": "2", "2": "1"}
 BREAKS = {"break": ("Break", 0), "ctrl": ("Ctrl+Break", picolink.CTRL), "shift": ("Shift+Break", picolink.SHIFT)}
 
 
-def start_lines(disk, program=None, how=None):
-    """What to type to start something: the lines, and whether Shift+Break follows.
+def file_page(f):
+    """PAGE for a BASIC file picked from a disk: where it was saved from, if that is a sensible address."""
+    return f["load"] if f["load"] & 0xFF == 0 and 0xE00 <= f["load"] <= 0x7000 else 0x1900
+
+
+def start_lines(disk, program=None, how=None, page=None):
+    """What to type to start something, and whether Shift+Break follows. All in one BASIC line: keys typed while a *DIN
+    reads the card get lost, so separate lines need long pauses between them."""
+    lines, boot = start_commands(disk, program, how, page)
+    return [":".join(f'OS."{x[1:]}"' if x.startswith("*") else x for x in lines)], boot
+
+
+def start_commands(disk, program, how, page):
+    """The commands for that, one by one.
     A program on a second side runs from drive 2 with the first side in drive 0, as on a real double-sided disk."""
     n, first, second = disk["n"], disk.get("first"), disk.get("second")
     if first is not None:
@@ -56,7 +68,12 @@ def start_lines(disk, program=None, how=None):
         lines = [f"*DIN 0 {n}"] + ([f"*DIN 2 {second}"] if second is not None else [])
     if program:
         name = f":{0 if first is None else 2}.{program}"
-        return lines + [f'CHAIN"{name}"' if how == "chain" else f"*RUN {name}"], False
+        # PAGE as the disks' menus do: machine code behind a BASIC program is called at fixed addresses. Short forms: less to type
+        page = f"PA.=&{page:X}" if page else ""
+        if how == "chain":
+            return lines + [f'{page}:CH."{name}"' if page else f'CH."{name}"'], False
+        lines = lines + ([page] if page else [])
+        return lines + [f"*EXEC {name}" if how == "exec" else f"*RUN {name}"], False
     if disk["opt"] and first is None:
         return lines, True
     return lines + ["*EXEC !BOOT" if has_boot(disk) else "*CAT"], False
@@ -255,11 +272,11 @@ class Launcher:
             f = next((x for x in disk["files"] if x["name"] == file), None)
             if f is None:
                 raise ValueError("no such file")
-            lines, boot = start_lines(disk, file, "chain" if f["basic"] else "run")
+            lines, boot = start_lines(disk, file, "chain", file_page(f)) if f["basic"] else start_lines(disk, file, "run")
         elif mode == "disk":
             lines, boot = start_lines(disk)
         else:
-            lines, boot = start_lines(disk, t["program"], t["how"])
+            lines, boot = start_lines(disk, t["program"], t["how"], t["page"])
 
         def work(log):
             switched = self.pico.switch(machine, log)       # a core just loaded has fresh ROMs
@@ -274,8 +291,9 @@ class Launcher:
             for line in lines:
                 log(line)
                 self.pico.type(line, machine)
-                time.sleep(DIN_WAIT if line.startswith("*DIN") else LINE_WAIT[machine])
+                time.sleep(LINE_WAIT[machine])
             if boot:
+                time.sleep(DIN_WAIT * lines[-1].count("DIN "))      # not while it still uses the card
                 log("Shift+Break")
                 self.pico.press_break(picolink.SHIFT)
             self.send_controls(tid, log)

@@ -4,8 +4,9 @@ Beeb games: D.GAMES on disk 0, the index of the collection's own Beeb menu. It i
 first: 0 = next letter table, 1 = end of the word. 65 pages; each page has a publisher pointer per title (bit 15 = last),
 the titles, the page's number (2 bytes), 3 bytes per title (disk pointer, flags) and the program names.
   disk pointer bit 15: no program name, it is the title's first 7 letters
-  flags bit 0: BASIC program (CHAIN), else machine code; not always set, so the file itself is looked at too; bit 6: the disk's second side; bit 7: a one-sided disk;
-  bits 1-5: the Beeb menu starts it in some special way, which isn't decoded.
+  flags bits 0-5: 0 = machine code (*RUN), else BASIC: bits 0-4 count from 1 in a table of PAGE addresses (two digits each, from F8
+  in D.GAMES: 1 = &1900, 4 = &1100, ...), which the Beeb's menu sets before CHAIN (Mr Ee calls code at a fixed place behind its
+  program), or before *EXEC with bit 5; bit 6: the disk's second side; bit 7: a one-sided disk.
 Electron games: GAMDATA on disks 811, 513 and 511, plain text: title,publisher,disk name.
 Atom titles: the Atom Software Archive on the same card (atom.py).
 Everything else: the disks neither index uses.
@@ -16,6 +17,7 @@ import atom
 import mmb
 
 TABLES = ("\0\1EAROTSN ILDCMU", "\0BPGHFK1YWV-ZX2J", "\0Q30'4_7!&859.*6", "\0/:$+?")
+PAGES = 0xF8 - 2                                   # the PAGE table in D.GAMES, counted from 1
 POOL = 0x122                                       # pointers in D.GAMES count from here
 
 
@@ -114,13 +116,13 @@ class Library:
             self._add("disks", f"disk{n}", c["name"] or f"Disk {n}", "", n, None, None,
                       "electron" if 521 <= n <= 744 or "ELK" in c["name"].upper() else "beeb")
 
-    def _add(self, section, key, title, publisher, disk, program, how, machine, note=""):
+    def _add(self, section, key, title, publisher, disk, program, how, machine, page=None):
         k = f"{section}/{key}"
         while k in self.titles:
             k += "+"
         c = self.title_letter(title)
         self.titles[k] = {"id": k, "section": section, "title": title, "publisher": publisher, "disk": disk, "program": program,
-                          "how": how, "machine": machine, "note": note, "folder": c}
+                          "how": how, "page": page, "machine": machine, "note": "", "folder": c}
 
     @staticmethod
     def title_letter(title):
@@ -128,7 +130,8 @@ class Library:
         return c if "A" <= c <= "Z" else "0-9"
 
     def _beeb(self, path, byname):
-        for title, publisher, disk, side, program, flags in beeb_index(mmb.read_file(path, 0, "D.GAMES")):
+        index = mmb.read_file(path, 0, "D.GAMES")
+        for title, publisher, disk, side, program, flags in beeb_index(index):
             n = byname.get(f"{disk}-{side}") if not flags & 0x80 else None
             n = n if n is not None else byname.get(disk)
             if n is None:
@@ -141,10 +144,11 @@ class Library:
             hit = hit or next((f for f in files if want.split(".")[-1] and f["name"][2:].upper().startswith(want.split(".")[-1][:6])), None)
             if hit is None:
                 self.problems.append(f"{title}: no program {want} on {self.disks[n]['name']}")
-            note = "The Beeb menu starts this one in a special way that isn't known here. If it doesn't run, try the disk's own menu." \
-                if flags & 0x3E else ""
+            # a few BASIC programs are marked as machine code
+            entry = flags & 0x1F or (1 if hit and hit["basic"] and hit["exec"] >= 0x8000 else 0)
+            page = int(index[PAGES + 2 * entry:PAGES + 2 * entry + 2], 16) << 8 if entry else None
             self._add("beeb", f"{title}|{disk}", nice(title), nice(publisher, True), n, hit["name"] if hit else None,
-                      ("chain" if flags & 1 or (hit["basic"] and hit["exec"] >= 0x8000) else "run") if hit else None, "electron" if "ELECTRON" in title else "master" if re.search("MASTER.* VERSION", title) else "beeb", note)
+                      ("exec" if flags & 0x20 else "chain" if entry else "run") if hit else None, "electron" if "ELECTRON" in title else "master" if re.search("MASTER.* VERSION", title) else "beeb", page)
 
     def _electron(self, path, byname):
         seen = set()

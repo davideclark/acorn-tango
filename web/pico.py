@@ -43,6 +43,19 @@ def key_commands(text, machine):
     return out + [f"key {RETURN:02x} tap"]
 
 
+def batches(commands, size=180):
+    """Key commands grouped to go to the Pico in one message each (its input buffer holds 256 bytes). The same key twice
+    starts a new message: the round trip is the pause in which the machine sees the key come up."""
+    out, last = [], None
+    for c in commands:
+        key = c if c.endswith("tap") else None
+        if not out or key and key == last or sum(len(x) + 1 for x in out[-1]) + len(c) + 1 > size:
+            out.append([])
+        out[-1].append(c)
+        last = key or last
+    return out
+
+
 class Pico:
     def __init__(self):
         self.loop = asyncio.new_event_loop()
@@ -67,9 +80,9 @@ class Pico:
             raise PicoError(str(e) or type(e).__name__)
 
     # ---- in the Bluetooth thread
-    async def _answer(self, seconds):
+    async def _answer(self, seconds, count=1):
         end = time.time() + seconds
-        while not self.buf.endswith(b"> "):
+        while not self.buf.endswith(b"> ") or self.buf.count(b"> ") < count:
             if not self.client or not self.client.is_connected:
                 raise PicoError("the Pico dropped the connection")
             if time.time() > end:
@@ -115,6 +128,14 @@ class Pico:
         await self.client.write_gatt_char(RX, (command + "\r\n").encode("ascii"), response=False)
         return await self._answer(6)
 
+    async def _ask_all(self, commands):
+        """Several commands in as few radio messages as fit; the answers, one for each."""
+        data = "".join(c + "\r" for c in commands).encode("ascii")
+        step = max(20, self.client.mtu_size - 3)
+        for i in range(0, len(data), step):
+            await self.client.write_gatt_char(RX, data[i:i + step], response=False)
+        return [a.strip() for a in (await self._answer(6, len(commands)) + "\r\n").split("> ")]
+
     # ---- for the server's threads
     def connected(self):
         c = self.client
@@ -146,6 +167,16 @@ class Pico:
                 self.close()
                 raise
 
+    def batch(self, commands):
+        with self.lock:
+            self.connect()
+            self.used = time.time()
+            try:
+                return self._do(self._ask_all(commands), 10)
+            except PicoError:
+                self.close()
+                raise
+
     def running(self):
         """The machine that runs now."""
         for line in self.command("machine").splitlines():
@@ -154,21 +185,21 @@ class Pico:
                 return self.machine
         raise PicoError("the Pico doesn't say which machine runs")
 
-    def keys(self, commands, hold=0):
+    def keys(self, commands, hold=0, fast=False):
         with self.lock:
             self.connect()
             try:
-                for c in commands:
-                    r = self.command(c)
-                    if not r.startswith("OK"):
-                        raise PicoError(f"{c}: {r}")
+                for group in batches(commands) if fast else [[c] for c in commands]:
+                    for c, r in zip(group, self.batch(group), strict=True):
+                        if not r.startswith("OK"):
+                            raise PicoError(f"{c}: {r}")
                 time.sleep(hold)
             finally:
                 if self.connected():
                     self.command("key release")     # never leave Shift down
 
     def type(self, text, machine):
-        self.keys(key_commands(text, machine))
+        self.keys(key_commands(text, machine), fast=machine != "atom")     # the Atom needs a pause between any two keys
 
     def press_break(self, modifier=0):
         """Shift stays down for a while: the disk ROM looks at it late in the restart, later on the Electron than on the Beeb."""
