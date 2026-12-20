@@ -114,9 +114,8 @@ class Library:
         for n, c in self.disks.items():
             first = c.get("first", n)
             if n not in used and first not in used and c.get("second") not in used:
-                self._add("more", f"disk{n}", c["name"] or f"Disk {n}", "", n, None, None, "electron" if "ELK" in c["name"].upper() else "beeb")
-            self._add("disks", f"disk{n}", c["name"] or f"Disk {n}", "", n, None, None,
-                      "electron" if 521 <= n <= 744 or "ELK" in c["name"].upper() else "beeb")
+                self._add("more", f"disk{n}", c["name"] or f"Disk {n}", "", n, None, None, self.disk_machine(n, c))
+            self._add("disks", f"disk{n}", c["name"] or f"Disk {n}", "", n, None, None, self.disk_machine(n, c))
 
     def _add(self, section, key, title, publisher, disk, program, how, machine, page=None):
         k = f"{section}/{key}"
@@ -125,6 +124,11 @@ class Library:
         c = self.title_letter(title)
         self.titles[k] = {"id": k, "section": section, "title": title, "publisher": publisher, "disk": disk, "program": program,
                           "how": how, "page": page, "machine": machine, "note": "", "folder": c}
+
+    @staticmethod
+    def disk_machine(n, c):
+        """From disk 511 on the collection is for the Electron (Elite on 912 crashes on a Beeb)."""
+        return "electron" if n >= 511 or "ELK" in c["name"].upper() else "beeb"
 
     @staticmethod
     def title_letter(title):
