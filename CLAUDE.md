@@ -133,6 +133,7 @@ don't append) at each milestone.
   (`library.py`) come from the menu indexes inside the disk collection on this PC: 1215 Beeb titles from disk 0's packed `D.GAMES` (format described there), 603
   Electron ones from `GAMDATA`, 1105 Atom ones from the archive's own menu (`atom.py`; format described there). About 40 Beeb titles have a special start in the index that isn't decoded (marked "note").
   Zalaga started from the page with the Electron running (22 s, checked by the user); a second-side Beeb title too (Missile Strike); an Electron title too (Chuckie Egg: Shift has to stay down about 2 s after Break there); an Atom title loads (so the Atom reads this card), Galaxians played (keys in its note).
+  After `*DIN` it waits 1.2 s: typed 0.3 s later, the next line lost its first letters (Citadel: "Mistake"; the wait fixed it, checked by the user).
   The Atom's ROM takes a key only after all others are up (and 0.1 s more): fast typing loses letters (the T of LIST), as on a real one.
   Atom: `*CWD /ASA/MNUG`, `*RUN <number>`, after a plain Break: **Ctrl+Break leaves the Atom's card interface off**; Shift+Break opens the archive's menu.
   No Master section: the collection has two Master versions (Elite, Dunjunz: they start on the Master), its ADFS partition only Panos tools.

@@ -34,6 +34,7 @@ JOYSTICK_TEST = ('10 CLS:PRINT TAB(0,4)"FIRE  LEFT/RIGHT  UP/DOWN"',
                  '20 PRINT TAB(0,6);ADVAL(0)AND3;TAB(6,6);ADVAL(1)DIV256;"   ";TAB(18,6);ADVAL(2)DIV256;"   ":GOTO 20', "RUN")
 # after a line, until the next can be typed: the Atom has no keyboard buffer, so the card must be done first
 LINE_WAIT = {"beeb": 0.3, "master": 0.3, "electron": 0.3, "atom": 1.5}
+DIN_WAIT = 1.2                                                  # after *DIN: keys pressed while the card is busy can get lost
 # the controller's inputs as the Pico names them (padmap.c); what each can do: an Acorn key (USB usage in hex, sent to the
 # core as it is) or a joystick action. The Pico's port 2 is the Acorns' joystick 1
 PAD_INPUTS = ("up", "down", "left", "right", "lup", "ldown", "lleft", "lright", "cross", "circle", "square", "triangle",
@@ -251,7 +252,7 @@ class Launcher:
             for line in lines:
                 log(line)
                 self.pico.type(line, machine)
-                time.sleep(LINE_WAIT[machine])
+                time.sleep(DIN_WAIT if line.startswith("*DIN") else LINE_WAIT[machine])
             if boot:
                 log("Shift+Break")
                 self.pico.press_break(picolink.SHIFT)
