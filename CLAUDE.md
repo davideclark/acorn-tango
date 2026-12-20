@@ -67,7 +67,7 @@ don't append) at each milestone.
 - **Phase 1: the bridged Electron and Atom work on Acorn-1 (2026-12-19):** built with Gowin 1.9.11.03 and loaded into
   the FPGA's RAM, both start, and a USB keyboard on the Pico types on the Electron. A USB joystick and pad work on the Electron
   (2026-12-19); a 9-pin joystick works in both DB9 ports, all directions and fire
-  (2026-12-20; which port is joystick 1 wasn't noted, by design it is port A). Electron test addresses: `?&FCC0` / `?&FCD0`,
+  (2026-12-20; the shield's port 1 is joystick 1). Electron test addresses: `?&FCC0` / `?&FCD0`,
   1 up, 2 down, 4 left, 8 right, 16 fire. Bridge: SPI link (system control: status,
   set value, IRQ, menu XML; HID: PS/2 keyboard FIFO, joysticks, DB9), PS/2 keyboard sender, 74LV165 emulation (Dock
   v1.00 layout, two joysticks: Pico pad 1 OR DB9 A, pad 2 OR DB9 B), power-up reset held until the Pico releases `R`
