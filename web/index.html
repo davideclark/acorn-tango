@@ -280,6 +280,10 @@ const PAGES = {
           ${game && t.starts ? `<button class="btn" data-a="playdisk" title="Start the disk itself">Disk's own menu</button>` : ""}
           <button class="btn${fav ? " fav" : ""}" data-a="fav">${fav ? "★ Favourite" : "☆ Favourite"}</button>
         </div></div>
+      <div><h3>How to start and play</h3>${view.edit ?
+        `<textarea id="note" rows="4" maxlength="2000" style="width:100%" placeholder="For example: press Space, then J, then fire">${esc(t.howto)}</textarea>
+         <div class="acts" style="margin-top:8px"><button class="btn primary" data-a="notesave">Save note</button><button class="btn" data-a="noteedit">Cancel</button></div>` :
+        `${t.howto ? `<div class="desc" style="margin-bottom:8px">${esc(t.howto)}</div>` : ""}<button class="btn" data-a="noteedit">${t.howto ? "Edit note" : "Add note"}</button>`}</div>
       <div><h3>Machine</h3><div class="seg">${["beeb", "master", "electron"].map(m =>
         `<button data-a="choose" data-m="${m}" class="${m === t.machine_now ? "cur" + (m !== t.machine_default ? " custom" : "") : ""}">${MACHINES[m]}</button>`).join("")}</div></div>
       ${t.others.length ? `<div><h3>Also on this disk</h3><div class="links">${t.others.map(o =>
@@ -305,6 +309,12 @@ document.addEventListener("click", async (e) => {
   if (a === "playdisk") return run(`Start disk ${t.disk_name}`, "/api/play", { id: t.id, mode: "disk" });
   if (a === "runfile") return run(`Run ${b.dataset.f}`, "/api/play", { id: t.id, file: b.dataset.f });
   if (a === "choose") { await api("/api/choose", { id: t.id, machine: b.dataset.m }); return render(); }
+  if (a === "noteedit") { view.edit = !view.edit; await render(); $("#note")?.focus(); return; }
+  if (a === "notesave") {
+    const r = await api("/api/note", { id: t.id, text: $("#note").value });
+    if (r.ok) { view.edit = false; render(); }
+    return toast(r.ok ? "Note saved" : "Not saved: " + (r.log || []).join(" "));
+  }
   if (a === "fav") {
     const on = !favs.has(t.id), r = await api("/api/fav", { id: t.id, on });
     if (r.ok) { favs = new Set(r.favourites); render(); }

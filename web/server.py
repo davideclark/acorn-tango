@@ -5,7 +5,7 @@
 
 Looks and works like amiga-tango's web launcher. The titles come from the disk collection on this PC (library.py), which must
 be the one that is on the card. Acorn-1 is reached over this PC's Bluetooth (pico.py): the launcher types what you would type.
-Favourites and machine choices: web/data/prefs.json."""
+Favourites and machine choices: web/data/prefs.json. Notes on how to start a game: web/notes.json (in git)."""
 import argparse
 import json
 import os
@@ -59,14 +59,30 @@ class Launcher:
         if os.path.exists(self.prefs_path):
             with open(self.prefs_path, encoding="utf-8") as f:
                 self.prefs.update(json.load(f))
+        self.notes_path = os.path.join(HERE, "notes.json")
+        with open(self.notes_path, encoding="utf-8") as f:
+            self.notes = json.load(f)
         self.busy = threading.Lock()
         self.error = ""
 
+    @staticmethod
+    def save(path, what):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".new", "w", encoding="utf-8", newline="\n") as f:
+            json.dump(what, f, indent=1)
+        os.replace(path + ".new", path)
+
     def save_prefs(self):
-        os.makedirs(os.path.dirname(self.prefs_path), exist_ok=True)
-        with open(self.prefs_path + ".new", "w", encoding="utf-8") as f:
-            json.dump(self.prefs, f, indent=1)
-        os.replace(self.prefs_path + ".new", self.prefs_path)
+        self.save(self.prefs_path, self.prefs)
+
+    def set_note(self, tid, text):
+        self.title(tid)
+        text = str(text).strip()[:2000]
+        with self.prefs_lock:
+            self.notes.pop(tid, None)
+            if text:
+                self.notes[tid] = text
+            self.save(self.notes_path, dict(sorted(self.notes.items())))
 
     def favourite(self, tid, on):
         self.title(tid)
@@ -97,7 +113,7 @@ class Launcher:
                   "runs": f["basic"] or 0x100 <= f["exec"] < 0x8000} for f in d["files"]]
         others = [{"id": o["id"], "title": o["title"]} for o in self.lib.titles.values()
                   if o["disk"] == t["disk"] and o["id"] != t["id"] and o["section"] in ("beeb", "electron")]
-        return {**t, "machine_default": t["machine"], "machine_now": self.prefs["machines"].get(t["id"], t["machine"]),
+        return {**t, "howto": self.notes.get(t["id"], ""), "machine_default": t["machine"], "machine_now": self.prefs["machines"].get(t["id"], t["machine"]),
                 "disk_name": d["name"], "second": d.get("second"), "first": d.get("first"), "files": files,
                 "others": sorted(others, key=lambda o: o["title"].lower()), "starts": bool(d["opt"]) or has_boot(d)}
 
@@ -234,6 +250,9 @@ class Handler(BaseHTTPRequestHandler):
                 r = l.joystick_test()
             elif path == "/api/fav":
                 r = {"ok": True, "favourites": l.favourite(b["id"], b["on"])}
+            elif path == "/api/note":
+                l.set_note(b["id"], b["text"])
+                r = {"ok": True}
             elif path == "/api/choose":
                 l.choose(b["id"], b["machine"])
                 r = {"ok": True}
