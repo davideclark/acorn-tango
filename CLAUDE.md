@@ -132,7 +132,7 @@ don't append) at each milestone.
   minutes, so `tools/*.py` can't connect meanwhile): machine switch, Ctrl+Break, `*DIN`, then `CHAIN`/`*RUN` or Shift+Break. Titles
   (`library.py`) come from the menu indexes inside the disk collection on this PC: 1215 Beeb titles from disk 0's packed `D.GAMES` (format described there), 603
   Electron ones from `GAMDATA`. About 40 Beeb titles have a special start in the index that isn't decoded (marked "note"). No Atom titles.
-  Every key was accepted by the board in a first Play (Zalaga, from the Electron, 22 s); **not yet confirmed on the screen by the user**.
+  Zalaga started from the page with the Electron running (22 s, checked by the user); Electron titles and second-side Beeb titles not confirmed yet.
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
