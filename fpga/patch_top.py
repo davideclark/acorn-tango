@@ -1,6 +1,7 @@
 """Patch a copy of an upstream multiboot top level for the Amiga Tango shield (run by fpga/build_core.sh).
 
-  python3 patch_top.py <top.vhd> --off <generic,...> [--clk <signal>=<Hz>] [--phi2 <signal>] [--core <bbc_micro_core.vhd>] [--debug-leds]
+  python3 patch_top.py <top.vhd> --off <generic,...> [--clk <signal>=<Hz>] [--phi2 <signal>] [--core <bbc_micro_core.vhd>]
+                       --osd <hdmi.vhd,...,core.vhd> [--debug-leds]
 
 Done to the build directory's copy only, never to the submodule. Upstream's own top stays the top module (an extra
 level of hierarchy above it breaks Gowin's SDRAM inference). Changes:
@@ -14,6 +15,8 @@ level of hierarchy above it breaks Gowin's SDRAM inference). Changes:
   * --core (Beeb, Master): the core's open-collector drive of the keyboard lines is taken out of the copied core (two
     drivers inside the FPGA); its separate ps2_kbd_*_o outputs go to the bridge instead, which joins both ends
   * and rtc.vhd next to it copies the co-processor setting into the CMOS RAM at the end of the reset (see patch_rtc)
+  * --osd: the Pico's menu over the picture. The files from the HDMI encoder up to the core's top, innermost first: the
+    encoder gets acorn_osd_mix in front of it, the others pass the overlay's signals on
   * --unlock (the cores of the full image): the machine chosen on the Pico decides whether the core hands over
   * the generics named by --off are switched off: per core, the external co-processor (PiTube on the VGA pins),
     I2S, SPDIF and anything else that drives the removed pins (the Electron's I2C on the audio pins)
@@ -63,6 +66,7 @@ BRIDGE = """
 HOST_PS2            js_clk         => js_clk,
             js_load_n      => js_load_n,
             js_data        => js_data,
+            osd            => acorn_osd,
             dbg            => acorn_dbg,
             spi_count      => acorn_spi_count
         );
@@ -102,6 +106,45 @@ def patch_bbc_core(path, debug=False):
     open(path, "w", encoding="latin-1", newline="").write(s)
 
 
+OSD_PORTS = ["acorn_osd_clk  : in    std_logic;", "acorn_osd      : in    std_logic_vector(19 downto 0);"]
+OSD_MAP = ["acorn_osd_clk => acorn_osd_clk,", "acorn_osd => acorn_osd,"]
+
+
+def add_before(s, pattern, lines, path, count):
+    """Put lines in front of every line that matches pattern (with the same indent); there must be count of them."""
+    nl = "\r\n" if "\r\n" in s else "\n"
+    s, n = re.subn(rf"(?mi)^([ \t]*)(?={pattern})", lambda m: "".join(m.group(1) + x + nl for x in lines) + m.group(1), s)
+    if n != count:
+        sys.exit(f"{path}: {pattern} found {n} times, not {count}")
+    return s
+
+
+def patch_osd(files):
+    """The overlay: into the HDMI encoder's input, its signals passed down through the levels above."""
+    enc, levels = files[0], files[1:]
+    s = open(enc, encoding="latin-1", newline="").read()
+    s = add_before(s, r"O_RED\s*:\s*out", OSD_PORTS, enc, 1)
+    for c in "RGB":
+        s, n = re.subn(rf"(delayLineIn\([^)]*\)\s*<=\s*)I_{c};", rf"\1acorn_{c.lower()};", s)
+        if n != 1:
+            sys.exit(f"{enc}: delay line input I_{c} found {n} times")
+    s = add_before(s, r"signal\s+red\s*:", ["signal acorn_r, acorn_g, acorn_b : std_logic_vector(7 downto 0);"], enc, 1)
+    # the Atom's picture is 640 x 480 (25.2 MHz), the others' 720 x 576 (27 MHz)
+    s = add_before(s, r"FSA\s*:\s*process", [
+        "acorn_osd_mix : entity work.acorn_osd_mix",
+        "generic map (WIDTH => 640 + 80 * (FREQ / 27000000), HEIGHT => 480 + 96 * (FREQ / 27000000))",
+        "port map (osd_clk => acorn_osd_clk, osd => acorn_osd, clk => I_CLK_PIXEL, blank => I_BLANK,",
+        "   r_in => I_R, g_in => I_G, b_in => I_B, r_out => acorn_r, g_out => acorn_g, b_out => acorn_b);", ""], enc, 1)
+    open(enc, "w", encoding="latin-1", newline="").write(s)
+    for n, path in enumerate(levels):
+        s = open(path, encoding="latin-1", newline="").read()
+        s = add_before(s, r"tmds_r\s*:\s*out", OSD_PORTS, path, 1)
+        if re.search(r"(?mi)^\s*component\s+hdmi\s+is", s):
+            s = add_before(s, r"O_RED\s*:\s*out", OSD_PORTS, path, 1)
+        s = add_before(s, r"O_RED\s*=>" if n == 0 else r"tmds_r\s*=>", OSD_MAP, path, 1)
+        open(path, "w", encoding="latin-1", newline="").write(s)
+
+
 def patch_rtc(path):
     """The CMOS RAM takes the co-processor setting from the jumpers in the first clocks after configuration, when the
     jumpers haven't been read in yet (all 0 = co-processor on), and never again. With the Dock its battery-backed RAM
@@ -113,7 +156,7 @@ def patch_rtc(path):
     open(path, "w", encoding="latin-1", newline="").write(s)
 
 
-def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi2", core=None, unlock=False):
+def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi2", core=None, unlock=False, osd=()):
     src = open(path, encoding="utf-8").read()
 
     ent_start = src.index("\nentity ")
@@ -156,6 +199,10 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
         sys.exit("uart_tx port not found")
     decls.append("    signal uart_tx : std_logic;")
     decls.append("    signal acorn_machine_reset : std_logic;")
+    decls.append("    signal acorn_osd : std_logic_vector(19 downto 0);")
+    if osd:
+        patch_osd(osd)
+        tail = add_before(tail, r"tmds_r\s*=>", ["acorn_osd_clk => BRIDGE_CLK,".replace("BRIDGE_CLK", clk.split("=")[0]), OSD_MAP[1]], path, 1)
     # new ports go in front of the first remaining port after key_conf (never the last port: it has no ';')
     k = ports.index("\n", ports.index("key_conf"))
     ports = ports[:k + 1] + NEW_PORTS.lstrip("\n") + ports[k + 1:]
@@ -240,4 +287,5 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     off = args[args.index("--off") + 1].split(",") if "--off" in args else []
     opt = lambda name, default: args[args.index(name) + 1] if name in args else default
-    main(args[0], off, "--debug-leds" in args, opt("--clk", "sys_clk=27000000"), opt("--phi2", "phi2"), opt("--core", None), "--unlock" in args)
+    main(args[0], off, "--debug-leds" in args, opt("--clk", "sys_clk=27000000"), opt("--phi2", "phi2"), opt("--core", None), "--unlock" in args,
+         [f for f in opt("--osd", "").split(",") if f])

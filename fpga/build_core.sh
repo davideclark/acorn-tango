@@ -26,6 +26,7 @@ GOWIN=${GOWIN:-$HOME/gowin-1.9.12.04}
 GOWIN_WIN=${GOWIN_WIN-/mnt/c/Gowin/Gowin_V1.9.11.03_Education_x64/IDE/bin/gw_sh.exe}
 FLAVOUR=tang20k_nodebugger_pitube
 
+E=../../../src/common   # the Electron's and Atom's shared sources; osd = from the HDMI encoder up to the core's top
 clk=sys_clk=27000000; phi2=phi2; clocks=sys_clk   # the bridge's clock; the core's clocks, for the timing constraints
 case $core_name in
   # name     core id  project dir                                   root      next core's flash address
@@ -33,17 +34,21 @@ case $core_name in
             top=../src/bbc_micro_tang20k.vhd
             off=IncludeCoProExt,IncludeI2SAudio,IncludeSPDIFAudio,IncludeAnalogJS
             clk=clock_48=48000000; phi2=ext_tube_phi2; clocks="clock_48 clock_27 clock_96"
+            osd=../../../common/hdmi/hdmi.vhd,../../../common/bbc_micro_core.vhd
             bbc_core=../../../common/bbc_micro_core.vhd ;;
   master)   core=1; dir=MasterFpga/src/gowin/tang20k;               root=../../../../..; next=00200000
             top=../src/bbc_micro_tang20k.vhd
             off=IncludeCoProExt,IncludeI2SAudio,IncludeSPDIFAudio,IncludeAnalogJS
             clk=clock_48=48000000; phi2=ext_tube_phi2; clocks="clock_48 clock_27 clock_96"
+            osd=../../../common/hdmi/hdmi.vhd,../../../common/bbc_micro_core.vhd
             bbc_core=../../../common/bbc_micro_core.vhd ;;
   electron) core=2; dir=ElectronFpga/gowin/ElectronFpga_TangNano20K; root=../../../..;    next=00300000
             top=../src/ElectronFpga_TangNano20K.vhd
+            osd=$E/hdmi/hdmi.vhd,$E/ElectronULAEnhanced.vhd,$E/ElectronFpga_core.vhd
             off=IncludeCoProExt,IncludeI2SAudio,IncludeSPDIFAudio ;;
   atom)     core=3; dir=AtomFpga/gowin/AtomFpga_TangNano20K;        root=../../../..;    next=00000000
             top=../src/AtomFpga_TangNano20K.vhd
+            osd=$E/hdmi/hdmi.vhd,$E/AtomFpga_Core.vhd
             off=CImplCoProExt,CImplI2SAudio,CImplSPDIFAudio ;;
   *) echo "unknown core $core_name" >&2; exit 1 ;;
 esac
@@ -89,7 +94,7 @@ if [ "$mode" != "--baseline" ]; then
   [ -n "${top:-}" ] || { echo "no acorn-tango support for $core_name yet" >&2; exit 1; }
   unlock=--unlock; [ "$mode" = "--slot0" ] && unlock=""   # only the cores of the full image may hand over
   # upstream's top (our copy) gets the bridge; it stays the top module (docs/design.md)
-  python3 "$F/patch_top.py" "$top" --off "$off" --clk "$clk" --phi2 "$phi2" ${bbc_core:+--core "$bbc_core"} $unlock ${DEBUG_LEDS:+--debug-leds} ${LED_WALK:+--led-walk}
+  python3 "$F/patch_top.py" "$top" --off "$off" --clk "$clk" --phi2 "$phi2" ${bbc_core:+--core "$bbc_core"} --osd "$osd" $unlock ${DEBUG_LEDS:+--debug-leds} ${LED_WALK:+--led-walk}
   # our pin file instead of upstream's
   sed -i "/type=\"file.cst\"/d" tang20k.gprj
   files=""

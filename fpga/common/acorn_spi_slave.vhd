@@ -20,6 +20,7 @@ entity acorn_spi_slave is
 
         sys_strobe  : out std_logic;
         hid_strobe  : out std_logic;
+        osd_strobe  : out std_logic;
         start       : out std_logic;
         dout        : out std_logic_vector(7 downto 0);
         sys_din     : in  std_logic_vector(7 downto 0);
@@ -90,6 +91,7 @@ begin
 
     sys_strobe <= strobe when target = x"00" else '0';
     hid_strobe <= strobe when target = x"01" else '0';
+    osd_strobe <= strobe when target = x"02" else '0';
     start      <= start_r;   -- only looked at with a strobe
     dout       <= data;
 

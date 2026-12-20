@@ -20,13 +20,36 @@
       <set id="R" value="0"/>
     </action>
     <action name="reset_hide">
-      <link action="reset"/>
       <hide/>
+      <link action="reset"/>
+    </action>
+    <action name="beeb">
+      <set id="M" value="0"/>
+      <link action="reset_hide"/>
+    </action>
+    <action name="master">
+      <set id="M" value="1"/>
+      <link action="reset_hide"/>
+    </action>
+    <action name="electron">
+      <set id="M" value="2"/>
+      <link action="reset_hide"/>
+    </action>
+    <action name="atom">
+      <set id="M" value="3"/>
+      <link action="reset_hide"/>
     </action>
   </actions>
 
   <menu label="Acorn">
-    <!-- Machine (id M, 0 BBC Micro, 1 BBC Master, 2 Electron, 3 Atom) comes back when every core has the bridge -->
+    <!-- The Pico keeps M in its own flash when an action sets it (rp2040/acorn.c). Buttons and not a list: a list would
+         switch at every step and send its default at each start. -->
+    <menu label="Machine">
+      <button label="BBC Micro" action="beeb"/>
+      <button label="BBC Master" action="master"/>
+      <button label="Electron" action="electron"/>
+      <button label="Atom" action="atom"/>
+    </menu>
     <list label="Co-pro:" id="C" default="0" action="reset">
       <listentry label="Off" value="0"/>
       <listentry label="On" value="1"/>

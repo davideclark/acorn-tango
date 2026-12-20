@@ -48,6 +48,9 @@ entity acorn_tango_bridge is
         js_load_n      : in  std_logic;
         js_data        : out std_logic;
 
+        -- the Pico's menu for the overlay (acorn_osd.vhd), synchronous to clk
+        osd            : out std_logic_vector(19 downto 0);
+
         -- state for the LEDs in a diagnostic build (1 = on): 5 keyboard byte toggle, 4 'R' set, 3 status read,
         -- 2 interrupt to the Pico, 1 machine held in reset, 0 blinks once a second (this build is running)
         dbg            : out std_logic_vector(5 downto 0);
@@ -56,7 +59,7 @@ entity acorn_tango_bridge is
 end entity;
 
 architecture rtl of acorn_tango_bridge is
-    signal sys_strobe, hid_strobe, spi_start : std_logic;
+    signal sys_strobe, hid_strobe, osd_strobe, spi_start : std_logic;
     signal spi_data, sys_dout, hid_dout      : std_logic_vector(7 downto 0);
 
     signal jumper        : std_logic_vector(7 downto 0);
@@ -92,6 +95,7 @@ begin
             spi_dout   => companion_dout,
             sys_strobe => sys_strobe,
             hid_strobe => hid_strobe,
+            osd_strobe => osd_strobe,
             start      => spi_start,
             dout       => spi_data,
             sys_din    => sys_dout,
@@ -134,6 +138,15 @@ begin
 
     spi_count <= std_logic_vector(spi_cnt);
     dbg <= kbd_toggle & sys_dbg(1) & sys_dbg(0) & (not int_n) & reset_i & blink;
+
+    osd_spi : entity work.acorn_osd_spi
+        port map (
+            clk            => clk,
+            data_in_strobe => osd_strobe,
+            data_in_start  => spi_start,
+            data_in        => spi_data,
+            osd            => osd
+        );
 
     hid : entity work.acorn_hid
         port map (
