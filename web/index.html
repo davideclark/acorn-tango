@@ -69,6 +69,7 @@
   .ico { flex: 0 0 auto; width: 48px; height: 64px; border-radius: 6px; object-fit: cover; background: var(--panel);
     display: flex; align-items: center; justify-content: center; font: 700 15px/1 ui-monospace, Consolas, monospace; color: var(--dim); }
   .ico.bbc { background: #2b2b2b; color: #f2e6c8; box-shadow: inset 0 -8px 0 #d23b2e; }
+  .ico.atom { background: #efe9dc; color: #2d2a26; box-shadow: inset 0 -8px 0 #3b5f9a; }
   .ico.elk { background: #e8dfc4; color: #3a3426; box-shadow: inset 0 -8px 0 #4a9a5b; }
   .row .t { font-weight: 600; overflow-wrap: anywhere; }
   .row .s { font-size: 12px; color: var(--dim); }
@@ -224,7 +225,7 @@ function rows(shown, empty) {
     (total > MAX_ROWS ? `<div class="empty">${total - MAX_ROWS} more: search to narrow it</div>` : "") : `<div class="empty">${empty}</div>`;
 }
 function rowHtml(t) {
-  const cls = { beeb: "bbc", electron: "elk" }[t.section] || "", b = [];
+  const cls = { beeb: "bbc", electron: "elk", atom: "atom" }[t.section] || "", b = [];
   if (favs.has(t.id)) b.push('<span class="badge fav">★</span>');
   if (t.note) b.push(`<span class="badge warn" title="${esc(t.note)}">note</span>`);
   const sub = ["disks", "more"].includes(t.section) ? `Disk ${t.disk}` : t.publisher;
@@ -268,9 +269,9 @@ const PAGES = {
     view.t = t;
     header(t.title);
     const game = !!t.program, fav = favs.has(t.id);
-    const facts = [["Publisher", t.publisher], ["Disk", `${t.disk} (${t.disk_name})`],
+    const facts = [["Publisher", t.publisher], ["Kind", t.genre], ["Collection", (t.collections || []).join(", ")], ["Disk", t.disk != null ? `${t.disk} (${t.disk_name})` : ""],
       ["Second side", t.second != null ? `disk ${t.second}, in drive 2` : ""], ["First side", t.first != null ? `disk ${t.first}, in drive 0` : ""],
-      ["Program", t.program]].filter(([, v]) => v).map(([n, v]) => `<div>${n}: ${esc(v)}</div>`).join("");
+      ["Program", t.disk != null ? t.program : ""]].filter(([, v]) => v).map(([n, v]) => `<div>${n}: ${esc(v)}</div>`).join("");
     const notes = [t.note, !game && !t.starts ? "This disk doesn't start by itself: pick a program below." : ""].filter(Boolean);
     $("#main").innerHTML = `<div class="detail">
       <div><div class="facts">${facts}</div>
@@ -284,12 +285,12 @@ const PAGES = {
         `<textarea id="note" rows="4" maxlength="2000" style="width:100%" placeholder="For example: press Space, then J, then fire">${esc(t.howto)}</textarea>
          <div class="acts" style="margin-top:8px"><button class="btn primary" data-a="notesave">Save note</button><button class="btn" data-a="noteedit">Cancel</button></div>` :
         `${t.howto ? `<div class="desc" style="margin-bottom:8px">${esc(t.howto)}</div>` : ""}<button class="btn" data-a="noteedit">${t.howto ? "Edit note" : "Add note"}</button>`}</div>
-      <div><h3>Machine</h3><div class="seg">${["beeb", "master", "electron"].map(m =>
-        `<button data-a="choose" data-m="${m}" class="${m === t.machine_now ? "cur" + (m !== t.machine_default ? " custom" : "") : ""}">${MACHINES[m]}</button>`).join("")}</div></div>
+      ${t.disk == null ? "" : `<div><h3>Machine</h3><div class="seg">${["beeb", "master", "electron"].map(m =>
+        `<button data-a="choose" data-m="${m}" class="${m === t.machine_now ? "cur" + (m !== t.machine_default ? " custom" : "") : ""}">${MACHINES[m]}</button>`).join("")}</div></div>`}
       ${t.others.length ? `<div><h3>Also on this disk</h3><div class="links">${t.others.map(o =>
         `<a href="#" data-a="open" data-k="${esc(o.id)}">${esc(o.title)}</a>`).join("")}</div></div>` : ""}
-      <div><h3>Programs on the disk</h3><div class="links">${t.files.filter(f => f.runs).map(f =>
-        `<a href="#" data-a="runfile" data-f="${esc(f.name)}" title="${f.how === "chain" ? "BASIC" : "Machine code"}, ${f.size} bytes">${esc(f.name.replace(/^\$\./, ""))}</a>`).join("") || '<span class="note">none</span>'}</div></div>
+      ${t.disk == null ? "" : `<div><h3>Programs on the disk</h3><div class="links">${t.files.filter(f => f.runs).map(f =>
+        `<a href="#" data-a="runfile" data-f="${esc(f.name)}" title="${f.how === "chain" ? "BASIC" : "Machine code"}, ${f.size} bytes">${esc(f.name.replace(/^\$\./, ""))}</a>`).join("") || '<span class="note">none</span>'}</div></div>`}
     </div>`;
   },
 };

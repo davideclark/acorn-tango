@@ -131,8 +131,10 @@ don't append) at each milestone.
   It types on the machine through the Pico's `key` command over this PC's Bluetooth (`pico.py`; holds the Pico's only link until 4 idle
   minutes, so `tools/*.py` can't connect meanwhile): machine switch, Ctrl+Break, `*DIN`, then `CHAIN`/`*RUN` or Shift+Break. Titles
   (`library.py`) come from the menu indexes inside the disk collection on this PC: 1215 Beeb titles from disk 0's packed `D.GAMES` (format described there), 603
-  Electron ones from `GAMDATA`. About 40 Beeb titles have a special start in the index that isn't decoded (marked "note"). No Atom titles.
-  Zalaga started from the page with the Electron running (22 s, checked by the user); Electron titles and second-side Beeb titles not confirmed yet.
+  Electron ones from `GAMDATA`, 1105 Atom ones from the archive's own menu (`atom.py`; format described there). About 40 Beeb titles have a special start in the index that isn't decoded (marked "note").
+  Zalaga started from the page with the Electron running (22 s, checked by the user); a second-side Beeb title too (Missile Strike); Electron and Atom titles not confirmed yet.
+  Atom: `*CWD /ASA/MNUG`, `*RUN <number>`, after a plain Break: **Ctrl+Break leaves the Atom's card interface off**; Shift+Break opens the archive's menu.
+  No Master section: the collection has two Master versions (Elite, Dunjunz: they start on the Master), its ADFS partition only Panos tools.
   The A500's Caps Lock counts as held while its light is on, and Break doesn't clear held keys in the Beeb core: typed lines then came out in lower
   case without shifted characters. So the launcher taps Caps Lock, Shift and Ctrl before each Ctrl+Break (checked by the user).
   **Test joystick** button: shows on the Beeb's or Master's screen what it sees (`ADVAL`). Checked by the user on the Beeb, left port: fire and all directions right.

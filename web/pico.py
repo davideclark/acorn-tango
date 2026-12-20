@@ -24,7 +24,7 @@ BBC = {**COMMON, "^": (0x2E, 0), "~": (0x2E, SHIFT), "\\": (0x64, 0), "|": (0x64
        "{": (0x2F, SHIFT), "]": (0x30, 0), "}": (0x30, SHIFT), "_": (0x31, 0), "`": (0x31, SHIFT)}
 ELECTRON = {**COMMON, "@": (0x27, SHIFT), "[": (0x4D, SHIFT), "^": (0x50, SHIFT), "|": (0x4F, SHIFT), "_": (0x51, SHIFT),
             "`": (0x52, SHIFT), "]": (0x4D, CTRL), "~": (0x50, CTRL), "\\": (0x4F, CTRL), "}": (0x51, CTRL), "{": (0x52, CTRL)}
-KEYS = {"beeb": BBC, "master": BBC, "electron": ELECTRON}
+KEYS = {"beeb": BBC, "master": BBC, "electron": ELECTRON, "atom": COMMON}
 MACHINES = ("beeb", "master", "electron", "atom")
 
 
@@ -173,12 +173,12 @@ class Pico:
         tap = [f"key {BREAK:02x} tap"]
         self.keys([f"key {modifier:02x} down"] + tap if modifier else tap)
 
-    def reset(self):
-        """Ctrl+Break, after letting go of what a real keyboard may hold down: Break doesn't clear held keys in these cores,
+    def reset(self, machine=None):
+        """Ctrl+Break (the Atom: Break, because with Ctrl it leaves its card interface off), after letting go of what a real keyboard may hold down: Break doesn't clear held keys in these cores,
         and an A500's Caps Lock counts as held for as long as its light is on. The tap's release clears them; if Caps Lock
         wasn't held, the tap turns it over, and the reset sets it back."""
         self.keys([f"key {k:02x} tap" for k in (CAPS, SHIFT, CTRL)])
-        self.press_break(CTRL)
+        self.press_break(0 if machine == "atom" else CTRL)
 
     def switch(self, machine, log):
         """Change the machine and wait until the Pico, which restarts with it, says it runs."""

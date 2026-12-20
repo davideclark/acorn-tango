@@ -15,17 +15,20 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import atom
 import library
 import pico as picolink
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COLLECTION = os.path.join(HERE, "..", "downloads", "sdcard", "multi_disk_image.img")
-BOOT_WAIT = {"beeb": 2.5, "master": 3.5, "electron": 3.0}      # seconds from Ctrl+Break to the BASIC prompt, with room
+BOOT_WAIT = {"beeb": 2.5, "master": 3.5, "electron": 3.0, "atom": 3.0}      # seconds from Ctrl+Break to the BASIC prompt, with room
 DISK_MACHINES = ("beeb", "master", "electron")                  # the Atom can't read these disks
 # shows what the Beeb or Master sees: the fire buttons (1 = joystick 1, 2 = joystick 2, 3 = both), then joystick 1's
 # left/right (left 255, right 0) and up/down (up 255, down 0), about 128 in the middle
 JOYSTICK_TEST = ('10 CLS:PRINT TAB(0,4)"FIRE  LEFT/RIGHT  UP/DOWN"',
                  '20 PRINT TAB(0,6);ADVAL(0)AND3;TAB(6,6);ADVAL(1)DIV256;"   ";TAB(18,6);ADVAL(2)DIV256;"   ":GOTO 20', "RUN")
+# after a line, until the next can be typed: the Atom has no keyboard buffer, so the card must be done first
+LINE_WAIT = {"beeb": 0.3, "master": 0.3, "electron": 0.3, "atom": 1.5}
 BREAKS = {"break": ("Break", 0), "ctrl": ("Ctrl+Break", picolink.CTRL), "shift": ("Shift+Break", picolink.SHIFT)}
 
 
@@ -93,7 +96,7 @@ class Launcher:
 
     def choose(self, tid, machine):
         t = self.title(tid)
-        if machine not in DISK_MACHINES:
+        if machine not in DISK_MACHINES or t["disk"] is None:
             raise ValueError("no such machine")
         with self.prefs_lock:
             self.prefs["machines"].pop(tid, None)
@@ -108,6 +111,9 @@ class Launcher:
         return t
 
     def view(self, t):
+        if t["disk"] is None:                       # an Atom title: no disk, no choice of machine
+            return {**t, "howto": self.notes.get(t["id"], ""), "machine_default": "atom", "machine_now": "atom", "disk_name": "",
+                    "second": None, "first": None, "files": [], "others": [], "starts": False}
         d = self.lib.disks[t["disk"]]
         files = [{"name": f["name"], "how": "chain" if f["basic"] else "run", "size": f["size"],
                   "runs": f["basic"] or 0x100 <= f["exec"] < 0x8000} for f in d["files"]]
@@ -135,9 +141,11 @@ class Launcher:
 
     def start(self, tid, mode="play", file=None):
         t = self.title(tid)
-        disk = self.lib.disks[t["disk"]]
+        disk = self.lib.disks.get(t["disk"])
         machine = self.prefs["machines"].get(tid, t["machine"])
-        if file is not None:
+        if disk is None:
+            lines, boot = [f"*CWD {atom.FOLDER}", f"*RUN {t['program']}"], False
+        elif file is not None:
             f = next((x for x in disk["files"] if x["name"] == file), None)
             if f is None:
                 raise ValueError("no such file")
@@ -149,13 +157,13 @@ class Launcher:
 
         def work(log):
             self.pico.switch(machine, log)
-            log("Ctrl+Break")                       # out of whatever runs now, to a fresh BASIC prompt
-            self.pico.reset()
+            log("Break" if machine == "atom" else "Ctrl+Break")     # out of whatever runs now, to a fresh BASIC prompt
+            self.pico.reset(machine)
             time.sleep(BOOT_WAIT[machine])
             for line in lines:
                 log(line)
                 self.pico.type(line, machine)
-                time.sleep(0.3)
+                time.sleep(LINE_WAIT[machine])
             if boot:
                 log("Shift+Break")
                 self.pico.press_break(picolink.SHIFT)
@@ -189,7 +197,7 @@ class Launcher:
 
         def work(log):
             log(label)
-            self.pico.reset() if how == "ctrl" else self.pico.press_break(modifier)
+            self.pico.reset(self.pico.running()) if how == "ctrl" else self.pico.press_break(modifier)
         return self.act(work)
 
     def state(self, connect):

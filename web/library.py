@@ -7,10 +7,12 @@ the titles, the page's number (2 bytes), 3 bytes per title (disk pointer, flags)
   flags bit 0: BASIC program (CHAIN), else machine code; not always set, so the file itself is looked at too; bit 6: the disk's second side; bit 7: a one-sided disk;
   bits 1-5: the Beeb menu starts it in some special way, which isn't decoded.
 Electron games: GAMDATA on disks 811, 513 and 511, plain text: title,publisher,disk name.
+Atom titles: the Atom Software Archive on the same card (atom.py).
 Everything else: the disks neither index uses.
 """
 import re
 
+import atom
 import mmb
 
 TABLES = ("\0\1EAROTSN ILDCMU", "\0BPGHFK1YWV-ZX2J", "\0Q30'4_7!&859.*6", "\0/:$+?")
@@ -72,7 +74,7 @@ def nice(s, publisher=False):
     for i, w in enumerate(re.sub(r"\s*_\s*", " ", s).split()):
         if re.fullmatch(r"\d+(ST|ND|RD|TH)", w):
             out.append(w.lower())
-        elif w in ROMAN or (publisher and w in NAMES) or re.search(r"\d", w):
+        elif w in ROMAN or re.fullmatch(r"\([A-Z]{1,2}\)|AGD", w) or (publisher and w in NAMES) or re.search(r"\d", w):
             out.append(w)
         elif i and w.lower() in SMALL:
             out.append(w.lower())
@@ -103,7 +105,8 @@ class Library:
         self.problems = []
         self._beeb(path, byname)
         self._electron(path, byname)
-        used = {t["disk"] for t in self.titles.values()}
+        self._atom(path)
+        used = {t["disk"] for t in self.titles.values()} - {None}
         for n, c in self.disks.items():
             first = c.get("first", n)
             if n not in used and first not in used and c.get("second") not in used:
@@ -141,7 +144,7 @@ class Library:
             note = "The Beeb menu starts this one in a special way that isn't known here. If it doesn't run, try the disk's own menu." \
                 if flags & 0x3E else ""
             self._add("beeb", f"{title}|{disk}", nice(title), nice(publisher, True), n, hit["name"] if hit else None,
-                      ("chain" if flags & 1 or (hit["basic"] and hit["exec"] >= 0x8000) else "run") if hit else None, "electron" if "ELECTRON" in title else "beeb", note)
+                      ("chain" if flags & 1 or (hit["basic"] and hit["exec"] >= 0x8000) else "run") if hit else None, "electron" if "ELECTRON" in title else "master" if re.search("MASTER.* VERSION", title) else "beeb", note)
 
     def _electron(self, path, byname):
         seen = set()
@@ -161,7 +164,16 @@ class Library:
                     continue
                 self._add("electron", f"{title}|{disk}", title, publisher, byname[disk], None, None, "electron")
 
-    SECTIONS = (("beeb", "Beeb games"), ("electron", "Electron games"), ("more", "Demos, magazines and more"), ("disks", "All disks"))
+    def _atom(self, path):
+        for a in atom.index(path):
+            key = f"atom/{a['number']}"
+            publisher = "" if a["publisher"] == "???" else nice(a["publisher"], True)
+            title = nice(a["title"])
+            self.titles[key] = {"id": key, "section": "atom", "title": title, "publisher": publisher, "disk": None, "program": str(a["number"]),
+                                "how": "atom", "machine": "atom", "note": "", "folder": self.title_letter(title),
+                                "genre": a["genre"].capitalize(), "collections": a["collections"]}
+
+    SECTIONS = (("beeb", "Beeb games"), ("electron", "Electron games"), ("atom", "Atom"), ("more", "Demos, magazines and more"), ("disks", "All disks"))
 
     def sections(self):
         order = lambda t: (t["folder"] != "0-9", t["title"].lower()) if t["section"] != "disks" else t["disk"]
