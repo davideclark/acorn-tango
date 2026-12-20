@@ -189,4 +189,8 @@ Everything here is standalone, so a dead end can't break the Amiga systems:
 3. **One launcher.** The screens, web page and phones would offer "Acorn" machines next to Amiga titles. The Pico's
    `name`, telnet and BLE link work the same, so the launchers only need a machine type.
 
+4. **Updates without a PC.** A board should be updatable from a USB stick, later over WiFi: design in
+   [usb-stick-updates.md](usb-stick-updates.md). It needs room for a small rescue core at the start of the flash, so settle that
+   before fixing the shared flash layout of point 2.
+
 Keep the two Pico firmwares' telnet commands compatible (same names, same reply formats) so that merge stays easy.

@@ -167,3 +167,5 @@ don't append) at each milestone.
 1. Put the games mode and UK/US in the menu at the next core build.
 2. Choosing disks from the on-screen menu, a PC tool to put .ssd files into `BEEB.MMB` in place; SD access for the Pico (WiFi); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
+4. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
+   rescue core's size before fixing that system's flash layout).
