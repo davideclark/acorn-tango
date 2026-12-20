@@ -118,14 +118,14 @@ don't append) at each milestone.
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
   then the Nano's cable. (The Nano's cable powers the Pico too, so it must come out first.)
-- **Keyboard layouts (`rp2040/acorn_keys.c`, in `acorn6`, git `b0a193d`; passes a simulation on the PC, NOT yet flashed or tried on Acorn-1):**
+- **Keyboard layouts (`rp2040/acorn_keys.c`; `acorn6`, git `b0a193d`, is on Acorn-1; symbols checked by the user on the Master 2026-12-20, other machines, Break and games mode not yet):**
   a key types the symbol printed on it, on every machine. The user's keyboard is an A500 one (UK shape, **US symbols**, two blank keys: pound
   beside Return, `\` `|` beside left Shift) on a USB adapter (amiga-tango `firmware/amigakb`, USB 2341:8036); any other keyboard is a PC one, UK
-  or US (`keyboard uk|us`). Break = **Del** on the A500 keyboard (user's choice), Pause on a PC's; Copy = Help or left Amiga.
+  or US (`keyboard uk|us`). Break = **Del** on the A500 keyboard (user's choice), Pause on a PC's; Copy = Help or left Amiga. Left Alt (Shift Lock on the Beeb/Master) does nothing while typing by label: in git, not in `acorn6`.
   Games mode (keys by position): Ctrl + right Alt + K or `keyboard positions|labels`. Kept in the Pico's flash.
 
 ## To do
 
-1. Flash and try the keyboard layouts on Acorn-1; put the games mode and UK/US in the menu at the next core build.
+1. Finish trying the keyboard layouts on Acorn-1 (Electron, Beeb, Atom, Break, games mode) and flash the Shift Lock change; put the games mode and UK/US in the menu at the next core build.
 2. SD access for the Pico (WiFi, disk images); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
