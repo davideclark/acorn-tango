@@ -10,9 +10,9 @@ flash; the *Pico* is the Pico 2 W on the shield (the "hat"); the *rescue core* i
 ## 1. What the user does
 
 1. Gets an update file (by mail or download) and copies it to a USB stick.
-2. Plugs the stick into the hat's USB socket (or its hub) and opens the on-screen menu: **Update**.
-3. The menu shows what the file is: version, what it changes, and whether it suits this board. The user confirms.
-4. The screen shows progress and "don't switch off". The board checks what it wrote, restarts, and shows the new version.
+2. Plugs the stick into the hat's USB socket (or its hub) and chooses **Update**, in the on-screen menu or in a launcher (web, phone, control screen).
+3. The menu or launcher shows what the file is: version, what it changes, and whether it suits this board. The user confirms.
+4. The machine's screen shows progress (a launcher too, as far as it stays connected) and "don't switch off". The board checks what it wrote, restarts, and shows the new version.
 
 No PC, no opening the case, no BOOTSEL button. If something goes wrong the board must still be able to start and try again.
 
@@ -80,8 +80,9 @@ starts at power-on, which moves the others up. Ways out, to be tried in this ord
    whether a compressed core starts and hands over properly on this board.
 2. **Kickstart 1.3 stored once** (the Amiga core reads the same 256 KB twice): frees 256 KB more. Needs a change in our Amiga core.
 3. **Compressed machine cores**, if 1 works but there is still too little room. They are fuller, so they gain less, and their size then changes with every build.
-4. **No separate rescue core: the first machine core does its job** and is never updated from a stick. Costs no space, but that core can
-   then only be changed with a PC, and the flash writer has to fit in it.
+
+Ruled out by the user (2026-12-20): letting the first machine core do the rescue core's job, as that core could then only be changed with a PC.
+Updating has to be self-contained. If 1 to 3 together don't give enough room, stop and decide again before the layout is fixed.
 
 No machine or Kickstart is to be dropped for this (the user's decision in the combined plan).
 
@@ -101,6 +102,11 @@ No machine or Kickstart is to be dropped for this (the user's decision in the co
 Getting there from a running machine: the chain goes round (the last core hands over to address 0), so the Pico steps through it as it does
 to change machines. If a core in the chain is damaged, a power cycle always starts at address 0.
 
+**Started from a launcher:** the Pico gets new commands, the same over Bluetooth and telnet, so every launcher can use them: is there a stick with an update file and what is in it, start, how far, result.
+The on-screen menu uses the same code. The Pico restarts when a core is replaced, so a launcher loses its connection for a moment: it must
+reconnect and ask again, and the update must go on without it. Starting needs the file's release number, so that a launcher can't start something other than
+what it showed.
+
 ## 7. The update file
 
 One file, for example `tango-update-12.tup`, with a short readable header and the parts after it.
@@ -119,8 +125,9 @@ One file, for example `tango-update-12.tup`, with a short readable header and th
 - **Signature:** a file from the internet or a stranger's stick must not be able to replace the firmware. The private key stays with
   the user, outside the repos; the public key is in the Pico's firmware. Losing the private key means a PC visit to every board: keep a backup.
 - **Small updates:** only parts that differ. One core instead of everything is quicker and puts less at stake.
-- **Copyright:** Kickstarts and Acorn ROMs must not be in a file that is published. Updates normally contain only cores and Pico
-  firmware; ROMs go on a board once, by PC. An update file with ROMs is for the user's own boards only and never in git.
+- **ROMs:** a file may contain Kickstarts and Acorn ROMs, so that changing one doesn't need a PC either. The boards go only to the user's close friends and
+  family, who have their own machines and licensed ROMs (the user, 2026-12-20). Such a file is sent to them directly and never published or put in git;
+  the PC tool marks it "contains ROMs, private" in the header and in its name. Files without ROMs are the normal case.
 - A PC tool (`tools/make_update.py`) builds the file from the build outputs, signs it, and can list and check one.
 
 ## 8. Writing the cores, step by step
@@ -174,7 +181,7 @@ The Pico could fetch the same file over WiFi, so that no stick is needed, or be 
   moves them to the Pico's flash.
 - Somewhere to keep the file while it is being written: 8 MB doesn't fit in the Pico. Either the stick stays in as the store, or parts are
   fetched one at a time, each checked before its place is erased, and fetched again after an interruption. Then the rescue state needs WiFi too.
-- An update never starts by itself: the person at the board confirms, as with the stick.
+- An update never starts by itself: somebody confirms it, in the on-screen menu or in a launcher, as with the stick.
 
 ## 12. What this can't update
 
@@ -203,11 +210,12 @@ Each step tested on Acorn-1 before the next; nothing on other boards until all o
 Before step 4 the whole 8 MB is backed up, as before every change of layout. The PC route (openFPGALoader over the Tang's USB, the UF2 in BOOTSEL) stays and
 must always work.
 
-## 14. Questions for the user
+## 14. Decided by the user (2026-12-20)
 
-1. Should the update be possible only from the on-screen menu, or from the launchers too (stick in the board, started from the phone)?
-2. If space stays too tight: is it acceptable that the first machine's core can only be updated by PC (way 4 in section 5)?
-3. Who may get update files: only people with a board the user built, or anybody? It decides how carefully ROMs and the signing key must be handled.
+1. An update can be started from the on-screen menu **and** from the launchers.
+2. Updating must be self-contained: every machine core can be updated without a PC (see section 5). The rescue core is the one exception, on purpose: it is what
+   makes a failed update recoverable.
+3. The boards and update files go only to close friends and family, not for sale. They have their own BBC Micro and Amiga with licensed ROMs.
 
 ## 15. Where things are
 
