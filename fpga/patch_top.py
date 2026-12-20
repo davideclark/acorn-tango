@@ -86,13 +86,18 @@ DBG_UART = """
 """
 
 
-def patch_bbc_core(path):
+def patch_bbc_core(path, debug=False):
     s = open(path, encoding="latin-1", newline="").read()
     for p in ("ps2_kbd_clk", "ps2_kbd_data"):
         s, n = re.subn(rf"(\n\s*{p}\s*:\s*)inout", r"\1in   ", s)
         s, m = re.subn(rf"\n\s*{p}\s*<=\s*'0' when[^;]*;", "", s)
         if (n, m) != (1, 1):
             sys.exit(f"{path}: {p} port/driver found {n}/{m} times")
+    if debug:   # the keyboard controller's state (init_state in keyboard.vhd: 8 = ready for keys, 10 = gave up)
+        s, n = re.subn(r"(\n\s*)(ps2_kbd_clk\s*:\s*in )", r"\1acorn_dbg_kbd : out std_logic_vector(5 downto 0);\1\2", s)
+        s, m = re.subn(r"(\n)(\s*-- Logic to swap the mouse and keyboard)", r"\1    acorn_dbg_kbd <= dbg_keyboard_state;\1\2", s)
+        if (n, m) != (1, 1):
+            sys.exit(f"{path}: debug port/driver place found {n}/{m} times")
     open(path, "w", encoding="latin-1", newline="").write(s)
 
 
@@ -193,7 +198,7 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
     bridge += DBG_UART if debug_leds else "    uart_tx_pin <= uart_tx;\n\n"
     host = ""
     if core:
-        patch_bbc_core(core)
+        patch_bbc_core(core, debug_leds)
         patch_rtc(os.path.join(os.path.dirname(core), "rtc.vhd"))
         src, n = re.subn(r"(\n\s*)ps2_kbd_data\s*=>\s*ps2_data,",
                          r"\g<0>\1ps2_kbd_clk_o   => ps2_host_clk,\1ps2_kbd_data_o  => ps2_host_data,", src)
@@ -203,6 +208,13 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
                           "    signal acorn_machine_reset : std_logic;\n    signal ps2_host_clk, ps2_host_data : std_logic;", 1)
         host = ("            ps2_host_clk   => ps2_host_clk,\n"
                 "            ps2_host_data  => ps2_host_data,\n")
+    if core and debug_leds:
+        # c= in the report: reset released, memory ready, then the 6 bits of the keyboard controller's state
+        src = re.sub(r"(\n\s*)(ps2_kbd_clk\s*=>\s*ps2_clk,)", r"\1acorn_dbg_kbd => acorn_dbg_kbd,\1\2", src, count=1)
+        src = src.replace("    signal ps2_host_clk,", "    signal acorn_dbg_kbd : std_logic_vector(5 downto 0);\n    signal ps2_host_clk,", 1)
+        bridge, n = re.subn(r"c   => powerup_reset_n[^,]*,", "c   => hard_reset_n & mem_ready & acorn_dbg_kbd,", bridge)
+        if n != 1:
+            sys.exit("the report's c= field was not found")
     bridge = bridge.replace("HOST_PS2", host)
     if "signal rtc_mgmt_we " in src and "IncludeAnalogJS" in generics_off:
         # only the analogue joystick's I2C block drives these (the Dock's battery-backed CMOS RAM)
