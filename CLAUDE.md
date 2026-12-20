@@ -133,7 +133,7 @@ don't append) at each milestone.
   (`library.py`) come from the menu indexes inside the disk collection on this PC: 1215 Beeb titles from disk 0's packed `D.GAMES` (format described there), 603
   Electron ones from `GAMDATA`, 1105 Atom ones from the archive's own menu (`atom.py`; format described there).
   Zalaga started from the page with the Electron running (22 s, checked by the user); a second-side Beeb title too (Missile Strike); an Electron title too (Chuckie Egg: Shift has to stay down about 2 s after Break there); an Atom title loads (so the Atom reads this card), Galaxians played (keys in its note).
-  All commands go in one BASIC line (`OS."DIN 0 161":...:PA.=&1900:CH."..."`), and the keys in groups of up to about 15 per Bluetooth message (not for the Atom), so nothing waits
+  All commands go in one BASIC line (`OS."DIN 0 161":...:PA.=&1900:CH."..."`), and the keys in groups of up to about 15 per Bluetooth message (only Beeb and Master: on the Electron that lost letters, "No such variable", shown in the simulation too), so nothing waits
   between lines. The reason it used to:
   after `*DIN` it waited 1.2 s: typed 0.3 s later, the next line lost its first letters (Citadel: "Mistake"; the wait fixed it, checked by the user).
   **"Language ?" on the Beeb (2026-12-20, after Citadel):** no BASIC found at a reset; Ctrl+Break didn't cure it, a full reset (the Pico's `reset`: ROMs copied from the

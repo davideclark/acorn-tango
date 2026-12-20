@@ -199,7 +199,9 @@ class Pico:
                     self.command("key release")     # never leave Shift down
 
     def type(self, text, machine):
-        self.keys(key_commands(text, machine), fast=machine != "atom")     # the Atom needs a pause between any two keys
+        # grouped keys garble lines on the Electron and the Atom: the Pico's queue then holds keys too briefly or too close
+        # together for them (an Electron simulation lost most of 'OS."DIN 0 912":OS."EXEC !BOOT"'; one key a message: none)
+        self.keys(key_commands(text, machine), fast=machine in ("beeb", "master"))
 
     def press_break(self, modifier=0):
         """Shift stays down for a while: the disk ROM looks at it late in the restart, later on the Electron than on the Beeb."""
