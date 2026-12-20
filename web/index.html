@@ -109,6 +109,16 @@
   #log.open { display: block; }
   #toast { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); background: var(--accent); color: var(--accent-ink);
     padding: 10px 18px; border-radius: 10px; font-weight: 700; z-index: 30; display: none; }
+  .pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+  .pin { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; }
+  .pin .n { font-weight: 600; font-size: 14px; } .pin .v { color: var(--dim); font-size: 13px; }
+  .pin.mapped .v { color: var(--accent); font-weight: 600; } .pin.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .keys { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+  .krow { display: flex; flex-wrap: wrap; gap: 5px; }
+  .key { min-width: 42px; height: 40px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; font-size: 13px; }
+  .key.w2 { min-width: 70px; } .key.w3 { min-width: 100px; } .key.sp { min-width: 260px; }
+  .key.cur { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; } .key.joy { border-color: var(--accent); }
+  .btn.on { background: var(--accent); color: var(--accent-ink); }
   .seg { width: fit-content; max-width: 100%; }
   @media (max-width: 640px) {
     header { flex-wrap: wrap; } header .sp { display: none; } header #search { flex: 1 1 100%; max-width: none; order: 3; }
@@ -279,6 +289,7 @@ const PAGES = {
         <div class="acts" style="margin-top:12px">
           <button class="btn primary" data-a="play">${game || t.starts ? "Play" : "Insert and list"}</button>
           ${game && t.starts ? `<button class="btn" data-a="playdisk" title="Start the disk itself">Disk's own menu</button>` : ""}
+          <button class="btn" data-a="controls" title="What the controller's buttons do in this title">Controls${Object.keys(t.controls).length ? " ✓" : ""}</button>
           <button class="btn${fav ? " fav" : ""}" data-a="fav">${fav ? "★ Favourite" : "☆ Favourite"}</button>
         </div></div>
       <div><h3>How to start and play</h3>${view.edit ?
@@ -293,7 +304,67 @@ const PAGES = {
         `<a href="#" data-a="runfile" data-f="${esc(f.name)}" title="${f.how === "chain" ? "BASIC" : "Machine code"}, ${f.size} bytes">${esc(f.name.replace(/^\$\./, ""))}</a>`).join("") || '<span class="note">none</span>'}</div></div>`}
     </div>`;
   },
+
+  // what the controller's buttons do in this title; the server keeps it and sends it to the Pico with Play
+  async controls() {
+    const t = await api(`/api/title?id=${encodeURIComponent(view.k)}`);
+    if (view.name !== "controls") return;
+    view.t = t; view.player = view.player || "1";
+    header(`Controls: ${t.title}`, `<span class="sp"></span>` + ["1", "2"].map(p =>
+      `<button class="btn${p === view.player ? " on" : ""}" data-a="ctlplayer" data-p="${p}">Controller ${p}</button>`).join(""));
+    const map = t.controls[view.player] || {}, sel = view.sel, keys = ACORN_KEYS[t.machine_now];
+    const name = (v) => (JOY_ACTIONS.find(a => a[0] === v) || [])[1] || "key " + ((keys.flat().find(k => k[0] === v) || [])[1] || `${v}, not on this machine`);
+    const apart = Object.keys(STICK).some(i => map[i]);
+    const pins = PAD_INPUTS.map(([id, n]) => `<div class="pin${map[id] ? " mapped" : ""}${sel === id ? " sel" : ""}" data-a="ctlpick" data-i="${id}">
+      <span class="n">${esc(n)}</span><span class="v">${esc(map[id] ? name(map[id]) : !apart && id in STICK ? "as the D-pad" : PAD_DEFAULTS[id] || "nothing")}</span></div>`).join("");
+    const button = ([v, n, w], joy) => `<button class="key${w ? " " + w : ""}${joy ? " joy" : ""}${map[sel] === v ? " cur" : ""}" data-a="ctlset" data-v="${v}">${esc(n)}</button>`;
+    const picker = sel ? `<h3 style="margin-top:14px">${esc(PAD_INPUTS.find(x => x[0] === sel)[1])}: choose a key of the ${MACHINES[t.machine_now]} or a joystick action</h3>
+      <div class="krow">${JOY_ACTIONS.map(a => button([...a, "w2"], true)).join("")}
+        <button class="btn" data-a="ctlset" data-v=""${map[sel] ? "" : " disabled"}>Clear (back to ${esc(PAD_DEFAULTS[sel] || "nothing")})</button></div>
+      <div class="keys">${keys.map(row => `<div class="krow">${row.map(k => button(k)).join("")}</div>`).join("")}</div>` :
+      `<div class="note">Press a button here to map it to a key or a joystick action.</div>`;
+    $("#main").innerHTML = `<div class="detail" style="max-width:1000px">
+      <div class="note">${t.live ? "This game was started last: changes work straight away." : "Saved for this game: they work the next time you Play it."}
+        Until a left-stick direction is mapped, the D-pad's mappings work from the stick too.</div>
+      <div class="pins">${pins}</div>${picker}
+      <div class="acts" style="margin-top:12px"><button class="btn" data-a="ctlsend" title="After a power-off, without starting the game again">Send to the controller now</button>
+        <button class="btn" data-a="ctlclear"${Object.keys(t.controls).length ? "" : " disabled"}>Clear all (both controllers)</button></div></div>`;
+  },
 };
+
+// the controller's inputs (the Pico's names, PS4 labels) and what one does that isn't mapped
+const PAD_INPUTS = [["up", "D-pad up"], ["down", "D-pad down"], ["left", "D-pad left"], ["right", "D-pad right"],
+  ["lup", "Stick up"], ["ldown", "Stick down"], ["lleft", "Stick left"], ["lright", "Stick right"], ["cross", "Cross ✕"],
+  ["circle", "Circle ○"], ["square", "Square □"], ["triangle", "Triangle △"], ["l1", "L1"], ["r1", "R1"], ["l2", "L2"],
+  ["r2", "R2"], ["l3", "L3 (stick)"], ["r3", "R3 (stick)"], ["share", "Share"]];
+const PAD_DEFAULTS = { up: "joystick up", down: "joystick down", left: "joystick left", right: "joystick right",
+  lup: "joystick up", ldown: "joystick down", lleft: "joystick left", lright: "joystick right", cross: "fire" };
+const STICK = { lup: 1, ldown: 1, lleft: 1, lright: 1 };
+const JOY_ACTIONS = [["up", "Joy ↑"], ["down", "Joy ↓"], ["left", "Joy ←"], ["right", "Joy →"], ["fire", "Fire"]];
+// each machine's keyboard as USB usage codes, at the places its core has the keys (as in pico.py)
+const hex = (n) => n.toString(16).padStart(2, "0");
+const letters = (s) => [...s].map(c => [hex(4 + c.charCodeAt(0) - 65), c]);
+const DIGITS = [..."1234567890"].map((c, i) => [hex(0x1e + i), c]);
+const BBC_KEYS = [
+  [..."0123456789"].map((c, i) => [hex(i ? 0x39 + i : 0x43), "f" + c]),
+  [["29", "Escape", "w2"], ...DIGITS, ["2d", "-"], ["2e", "^"], ["64", "\\"], ["50", "←"], ["4f", "→"]],
+  [["2b", "Tab", "w2"], ...letters("QWERTYUIOP"), ["35", "@"], ["2f", "["], ["31", "_"], ["52", "↑"], ["51", "↓"]],
+  [["39", "Caps Lock", "w2"], ["e0", "Ctrl", "w2"], ...letters("ASDFGHJKL"), ["33", ";"], ["34", ":"], ["30", "]"], ["28", "Return", "w2"]],
+  [["e2", "Shift Lock", "w2"], ["e1", "Shift", "w2"], ...letters("ZXCVBNM"), ["36", ","], ["37", "."], ["38", "/"], ["2a", "Delete", "w2"], ["4d", "Copy", "w2"]],
+  [["2c", "Space", "sp"]]];
+const ACORN_KEYS = { beeb: BBC_KEYS, master: BBC_KEYS,
+  electron: [
+    [["29", "Escape", "w2"], ...DIGITS, ["2d", "-"], ["50", "←"], ["4f", "→"]],
+    [...letters("QWERTYUIOP"), ["52", "↑"], ["51", "↓"], ["4d", "Copy", "w2"]],
+    [["39", "Caps Lk/Func", "w3"], ["e0", "Ctrl", "w2"], ...letters("ASDFGHJKL"), ["33", ";"], ["34", ":"], ["28", "Return", "w2"]],
+    [["e1", "Shift", "w2"], ...letters("ZXCVBNM"), ["36", ","], ["37", "."], ["38", "/"], ["2a", "Delete", "w2"]],
+    [["2c", "Space", "sp"]]],
+  atom: [
+    [["29", "Esc", "w2"], ...DIGITS, ["2d", "-"], ["34", ":"], ["2b", "^"], ["4d", "Copy", "w2"]],
+    [["4f", "↔"], ["52", "↕"], ...letters("QWERTYUIOP"), ["2e", "@"], ["31", "\\"], ["2a", "Delete", "w2"]],
+    [["e0", "Ctrl", "w2"], ...letters("ASDFGHJKL"), ["33", ";"], ["2f", "["], ["30", "]"], ["28", "Return", "w2"]],
+    [["39", "Lock", "w2"], ["e1", "Shift", "w2"], ...letters("ZXCVBNM"), ["36", ","], ["37", "."], ["38", "/"], ["e2", "Rept", "w2"]],
+    [["2c", "Space", "sp"]]] };
 
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-a]");
@@ -310,6 +381,17 @@ document.addEventListener("click", async (e) => {
   if (a === "playdisk") return run(`Start disk ${t.disk_name}`, "/api/play", { id: t.id, mode: "disk" });
   if (a === "runfile") return run(`Run ${b.dataset.f}`, "/api/play", { id: t.id, file: b.dataset.f });
   if (a === "choose") { await api("/api/choose", { id: t.id, machine: b.dataset.m }); return render(); }
+  if (a === "controls") return go("controls", { k: t.id });
+  if (a === "ctlplayer") { view.player = b.dataset.p; view.sel = null; return render(); }
+  if (a === "ctlpick") { view.sel = view.sel === b.dataset.i ? null : b.dataset.i; return render(); }
+  if (a === "ctlsend") return run("Send the controls", "/api/controls/send", { id: t.id });
+  if (a === "ctlset" || a === "ctlclear") {
+    const r = await api("/api/control", a === "ctlclear" ? { id: t.id } : { id: t.id, player: view.player, input: view.sel, target: b.dataset.v || null });
+    log([`# Controls: ${t.title}`, ...(r.log || [])]);
+    if (!r.ok) toast((r.log || ["not saved"]).slice(-1)[0]);
+    view.sel = null;
+    return render();
+  }
   if (a === "noteedit") { view.edit = !view.edit; await render(); $("#note")?.focus(); return; }
   if (a === "notesave") {
     const r = await api("/api/note", { id: t.id, text: $("#note").value });

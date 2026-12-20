@@ -5,10 +5,12 @@
 
 Looks and works like amiga-tango's web launcher. The titles come from the disk collection on this PC (library.py), which must
 be the one that is on the card. Acorn-1 is reached over this PC's Bluetooth (pico.py): the launcher types what you would type.
-Favourites and machine choices: web/data/prefs.json. Notes on how to start a game: web/notes.json (in git)."""
+Favourites and machine choices: web/data/prefs.json. Notes on how to start a game: web/notes.json, what
+a controller's buttons do in it: web/controls.json (both in git)."""
 import argparse
 import json
 import os
+import re
 import socket
 import threading
 import time
@@ -29,6 +31,12 @@ JOYSTICK_TEST = ('10 CLS:PRINT TAB(0,4)"FIRE  LEFT/RIGHT  UP/DOWN"',
                  '20 PRINT TAB(0,6);ADVAL(0)AND3;TAB(6,6);ADVAL(1)DIV256;"   ";TAB(18,6);ADVAL(2)DIV256;"   ":GOTO 20', "RUN")
 # after a line, until the next can be typed: the Atom has no keyboard buffer, so the card must be done first
 LINE_WAIT = {"beeb": 0.3, "master": 0.3, "electron": 0.3, "atom": 1.5}
+# the controller's inputs as the Pico names them (padmap.c); what each can do: an Acorn key (USB usage in hex, sent to the
+# core as it is) or a joystick action. The Pico's port 2 is the Acorns' joystick 1
+PAD_INPUTS = ("up", "down", "left", "right", "lup", "ldown", "lleft", "lright", "cross", "circle", "square", "triangle",
+              "l1", "r1", "l2", "r2", "l3", "r3", "share")
+PAD_TARGET = r"0[4-9a-f]|[1-5][0-9a-f]|6[0-5]|e[0-7]|up|down|left|right|fire"
+PAD_PORT = {"1": "2", "2": "1"}
 BREAKS = {"break": ("Break", 0), "ctrl": ("Ctrl+Break", picolink.CTRL), "shift": ("Shift+Break", picolink.SHIFT)}
 
 
@@ -65,6 +73,10 @@ class Launcher:
         self.notes_path = os.path.join(HERE, "notes.json")
         with open(self.notes_path, encoding="utf-8") as f:
             self.notes = json.load(f)
+        self.controls_path = os.path.join(HERE, "controls.json")
+        with open(self.controls_path, encoding="utf-8") as f:
+            self.controls = json.load(f)
+        self.live = None                            # the title whose controls the Pico has
         self.busy = threading.Lock()
         self.error = ""
 
@@ -86,6 +98,42 @@ class Launcher:
             if text:
                 self.notes[tid] = text
             self.save(self.notes_path, dict(sorted(self.notes.items())))
+
+    def control(self, tid, player=None, inp=None, target=None):
+        """Map one input of a title's controls, unmap it (no target), or clear them all (no input); at once if it runs."""
+        self.title(tid)
+        if inp is not None and (str(player) not in PAD_PORT or inp not in PAD_INPUTS):
+            raise ValueError("no such player or input")
+        if target is not None and (inp is None or not re.fullmatch(PAD_TARGET, str(target))):
+            raise ValueError("no such key or joystick action")
+        with self.prefs_lock:
+            maps = {p: dict(m) for p, m in self.controls.get(tid, {}).items()} if inp is not None else {}
+            if inp is not None:
+                one = maps.setdefault(str(player), {})
+                one.pop(inp, None)
+                if target is not None:
+                    one[inp] = target
+            maps = {p: m for p, m in sorted(maps.items()) if m}
+            self.controls.pop(tid, None)
+            if maps:
+                self.controls[tid] = maps
+            self.save(self.controls_path, dict(sorted(self.controls.items())))
+        return self.use_controls(tid) if self.live == tid else {"ok": True, "log": ["saved"]}
+
+    def send_controls(self, tid, log):
+        """The Pico forgets them when it restarts (power, another machine)."""
+        self.live = None
+        commands = ["padmap clear"] + [f"padmap set {PAD_PORT[p]} {i} {t}" for p, m in self.controls.get(tid, {}).items() for i, t in m.items()]
+        for c in commands:
+            r = self.pico.command(c)
+            if not r.startswith("OK"):
+                raise picolink.PicoError(f"{c}: {r}")
+        log(f"controls: {len(commands) - 1} mapped" if len(commands) > 1 else "controls: none mapped")
+        self.live = tid
+
+    def use_controls(self, tid):
+        self.title(tid)
+        return self.act(lambda log: self.send_controls(tid, log))
 
     def favourite(self, tid, on):
         self.title(tid)
@@ -110,16 +158,19 @@ class Launcher:
             raise ValueError("no such title")
         return t
 
+    def pad_view(self, t):
+        return {"controls": self.controls.get(t["id"], {}), "live": self.live == t["id"]}
+
     def view(self, t):
         if t["disk"] is None:                       # an Atom title: no disk, no choice of machine
-            return {**t, "howto": self.notes.get(t["id"], ""), "machine_default": "atom", "machine_now": "atom", "disk_name": "",
+            return {**t, **self.pad_view(t), "howto": self.notes.get(t["id"], ""), "machine_default": "atom", "machine_now": "atom", "disk_name": "",
                     "second": None, "first": None, "files": [], "others": [], "starts": False}
         d = self.lib.disks[t["disk"]]
         files = [{"name": f["name"], "how": "chain" if f["basic"] else "run", "size": f["size"],
                   "runs": f["basic"] or 0x100 <= f["exec"] < 0x8000} for f in d["files"]]
         others = [{"id": o["id"], "title": o["title"]} for o in self.lib.titles.values()
                   if o["disk"] == t["disk"] and o["id"] != t["id"] and o["section"] in ("beeb", "electron")]
-        return {**t, "howto": self.notes.get(t["id"], ""), "machine_default": t["machine"], "machine_now": self.prefs["machines"].get(t["id"], t["machine"]),
+        return {**t, **self.pad_view(t), "howto": self.notes.get(t["id"], ""), "machine_default": t["machine"], "machine_now": self.prefs["machines"].get(t["id"], t["machine"]),
                 "disk_name": d["name"], "second": d.get("second"), "first": d.get("first"), "files": files,
                 "others": sorted(others, key=lambda o: o["title"].lower()), "starts": bool(d["opt"]) or has_boot(d)}
 
@@ -157,6 +208,8 @@ class Launcher:
 
         def work(log):
             self.pico.switch(machine, log)
+            self.live = None
+            self.pico.command("padmap clear")       # the last game's controls would press keys into this
             log("Break" if machine == "atom" else "Ctrl+Break")     # out of whatever runs now, to a fresh BASIC prompt
             self.pico.reset(machine)
             time.sleep(BOOT_WAIT[machine])
@@ -167,6 +220,7 @@ class Launcher:
             if boot:
                 log("Shift+Break")
                 self.pico.press_break(picolink.SHIFT)
+            self.send_controls(tid, log)
         return self.act(work)
 
     def machine(self, name):
@@ -184,6 +238,8 @@ class Launcher:
             if machine not in ("beeb", "master"):
                 machine = "beeb"
                 self.pico.switch(machine, log)
+            self.live = None
+            self.pico.command("padmap clear")
             log("Ctrl+Break")
             self.pico.reset()
             time.sleep(BOOT_WAIT[machine])
@@ -258,6 +314,10 @@ class Handler(BaseHTTPRequestHandler):
                 r = l.joystick_test()
             elif path == "/api/fav":
                 r = {"ok": True, "favourites": l.favourite(b["id"], b["on"])}
+            elif path == "/api/control":
+                r = l.control(b["id"], b.get("player"), b.get("input"), b.get("target"))
+            elif path == "/api/controls/send":
+                r = l.use_controls(b["id"])
             elif path == "/api/note":
                 l.set_note(b["id"], b["text"])
                 r = {"ok": True}

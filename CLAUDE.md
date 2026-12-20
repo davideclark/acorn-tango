@@ -140,6 +140,9 @@ don't append) at each milestone.
   case without shifted characters. So the launcher taps Caps Lock, Shift and Ctrl before each Ctrl+Break (checked by the user).
   **Test joystick** button: shows on the Beeb's or Master's screen what it sees (`ADVAL`). Checked by the user on the Beeb, left port: fire and all directions right.
   Each title has an editable note on how to start it (`web/notes.json`, in git: commit it when the user has added some).
+  **Controls** page per title (`web/controls.json`, in git): the buttons of a USB or Bluetooth pad as Acorn keys or joystick actions, through the Pico's `padmap` command
+  (amiga-tango's, live mapping only: the Pico can't read the card here). Play clears the old mapping and sends the title's at the end; the Pico forgets it when it
+  restarts ("Send to the controller now"). Not for 9-pin joysticks, whose signals don't go through the Pico. Tested with a pretend Pico; not yet played with the PS4 pad.
   Zalaga with the joystick: Space, then J on the game's own title screen (not before), then fire (checked by the user).
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
