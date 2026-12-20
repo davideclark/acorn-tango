@@ -118,14 +118,14 @@ don't append) at each milestone.
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
   then the Nano's cable. (The Nano's cable powers the Pico too, so it must come out first.)
-- **Keyboard layouts (`rp2040/acorn_keys.c`; `acorn6`, git `b0a193d`, is on Acorn-1; symbols checked by the user on the Master 2026-12-20, other machines, Break and games mode not yet):**
+- **Keyboard layouts (`rp2040/acorn_keys.c`; `acorn6`, git `b0a193d`, is on Acorn-1; checked by the user 2026-12-20: symbols on the Master and Electron, Break, Ctrl+Break, games mode; Beeb and Atom not tried):**
   a key types the symbol printed on it, on every machine. The user's keyboard is an A500 one (UK shape, **US symbols**, two blank keys: pound
   beside Return, `\` `|` beside left Shift) on a USB adapter (amiga-tango `firmware/amigakb`, USB 2341:8036); any other keyboard is a PC one, UK
-  or US (`keyboard uk|us`). Break = **Del** on the A500 keyboard (user's choice), Pause on a PC's; Copy = Help or left Amiga. Left Alt (Shift Lock on the Beeb/Master) does nothing while typing by label: in git, not in `acorn6`.
+  or US (`keyboard uk|us`). Break = **Del** on the A500 keyboard (user's choice), Pause on a PC's; Copy = Help or left Amiga. Left Alt (Shift Lock on the Beeb/Master) does nothing while typing by label: in `acorn7` (git `462e042`), built, not flashed yet.
   Games mode (keys by position): Ctrl + right Alt + K or `keyboard positions|labels`. Kept in the Pico's flash.
 
 ## To do
 
-1. Finish trying the keyboard layouts on Acorn-1 (Electron, Beeb, Atom, Break, games mode) and flash the Shift Lock change; put the games mode and UK/US in the menu at the next core build.
+1. Flash `acorn7` (Shift Lock change); put the games mode and UK/US in the menu at the next core build.
 2. SD access for the Pico (WiFi, disk images); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
