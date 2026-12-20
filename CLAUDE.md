@@ -110,6 +110,12 @@ don't append) at each milestone.
 - **Fast switching (2026-12-20):** `acorn_hop()` steps through the chain to the saved machine first thing after the Pico's start (it
   used to restart itself at every core, about 3 s a step) and there is no 2 s wait for an SD card. Measured with `machine`: 50 ms
   from the Pico's start without steps, 0.5 s with two; `switch_machine.py`'s 16-17 s is the PC's Bluetooth reconnect.
+- **Dead Electron with a blank screen, cause found and fixed in the core (2026-12-20; the fixed cores are not in the flash yet):** the memory controller ignores a write that comes
+  during a refresh, and the Electron and Atom refresh in step with the processor clock also while their ROMs are copied from the flash, so on some starts the copy
+  was damaged (21 of 100 resets; with the fix 0 of 100). `patch_refresh()` in `patch_top.py` stops the refresh during the copy. The Beeb and Master don't refresh that way. A start
+  with `DEBUG_LEDS=1` reports two checksums of the ROMs (from the flash, read back from memory; both F38E when right) and what the processor runs.
+  COM7 can go silent after loader use: replug the Nano's cable.
+
 - **Start-up sounds: left as they are (user, 2026-12-20), details in `docs/startup-sounds.md`.** The very short or missing second beep is
   in hoglet67's unmodified cores too; our Master's is high-pitched for an unknown reason, but `VDU 7` is right. Look again if a
   program plays wrong notes.

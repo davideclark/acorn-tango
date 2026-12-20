@@ -91,6 +91,84 @@ DBG_UART = """
 """
 
 
+# the Electron's report x=: two checksums of the ROM area (what came from the flash, what memory holds), the ROM loader's self-check (6 bits: 20 = error, 1F = all good), then one instruction: address + 1,
+# external memory address + 1 (00000 ROM, 40000 RAM; bits 17..14 = slot) and opcode. Taken about every 0.3 ms.
+DBG_CPU = """
+    process(clock_48)
+    begin
+        if rising_edge(clock_48) then
+            acorn_cpu_t <= acorn_cpu_t + 1;
+            if acorn_cpu_t = 0 then acorn_cpu_take <= '1'; end if;
+            if trace_sync = '1' then
+                acorn_cpu_now <= acorn_cpu_a & "0000" & '0' & ext_A & trace_data;
+            elsif acorn_cpu_take = '1' then
+                acorn_cpu_x    <= acorn_rom_sums & "00" & not monitor_leds & acorn_cpu_now;
+                acorn_cpu_take <= '0';
+            end if;
+        end if;
+    end process;
+
+"""
+
+
+def patch_refresh(mem):
+    """Electron and Atom: no memory refresh while the ROMs are copied from the flash.
+
+    The memory controller ignores a write that comes during a refresh. The refresh follows the processor clock, the copy
+    starts whenever the Pico releases the reset, so on some starts (4 of 20 on the Electron) they collided and the ROMs in
+    memory were damaged: a dead machine with a blank screen. The copy writes to every row it uses about every 0.35 ms,
+    which refreshes them."""
+    s = open(mem, encoding="latin-1", newline="").read()
+    s, n = re.subn(r"(ctl_rfsh_i\s*<= core_rfsh_stb);", r"\1 and not i_bootstrap_busy;", s)
+    if n != 1:
+        sys.exit(f"{mem}: the refresh signal was not found")
+    open(mem, "w", encoding="latin-1", newline="").write(s)
+
+
+def patch_romcheck(mem, boot):
+    """Diagnostic builds of the Electron: after the ROM copy, read the 256 KB back and keep a checksum of both sides."""
+    def edit(p, reps):
+        s = open(p, encoding="latin-1", newline="").read().replace("\r\n", "\n")
+        for a, b in reps:
+            if s.count(a) != 1:
+                sys.exit(f"{p}: found {s.count(a)} times, not once: {a}")
+            s = s.replace(a, b)
+        open(p, "w", encoding="latin-1", newline="\n").write(s)
+    edit(mem, [
+        ("        rst_n             : in  std_logic;", "        acorn_sums        : out std_logic_vector(31 downto 0);\n        rst_n             : in  std_logic;"),
+        ("                bootstrap_busy  => i_bootstrap_busy,", "                acorn_sums      => acorn_sums,\n                bootstrap_busy  => i_bootstrap_busy,"),
+    ])
+    pad = " " * 24
+    edit(boot, [
+        ("        bootstrap_busy  : out   std_logic;", "        bootstrap_busy  : out   std_logic;\n        acorn_sums      : out   std_logic_vector(31 downto 0);"),
+        ("ZERO4, ZERO5, ZERO6, ZERO7\n", "ZERO4, ZERO5, ZERO6, ZERO7,\n            VER0, VER1, VER2, VER3, VER4, VER5, VER6, VER7, VERDONE\n"),
+        ("signal bs_state : BS_STATE_TYPE := INIT;",
+         "signal bs_state : BS_STATE_TYPE := INIT;\nsignal sum_w, sum_r : std_logic_vector(15 downto 0) := (others => '0');"),
+        ("    bootstrap_busy      <= bs_busy;", "    bootstrap_busy      <= bs_busy;\n    acorn_sums          <= sum_w & sum_r;"),
+        (pad + "when INIT =>\n", pad + "when INIT =>\n" + pad + "    sum_w <= (others => '0'); sum_r <= (others => '0');\n"),
+        ("    bs_Din( 7 downto 0) <= flash_data;    -- place byte on SRAM data bus\n",
+         "    bs_Din( 7 downto 0) <= flash_data;    -- place byte on SRAM data bus\n" + pad +
+         "    if bs_A(18) = '0' then sum_w <= (sum_w(14 downto 0) & sum_w(15)) + flash_data; end if;\n"),
+        ("                                bs_busy <= '0';                   -- indicate bootsrap is done\n", ""),
+        ("                                bs_state <= FLASH7;               -- remain in this state until reset\n",
+         "                                bs_A <= (others => '1');\n                                bs_state <= VER0;\n"),
+        (pad + "when others =>                            -- catch all, never reached\n",
+         pad + "when VER0 => bs_A <= bs_A + 1; bs_state <= VER1;\n" +
+         pad + "when VER1 =>\n" +
+         pad + "    if bs_A(18) = '1' then\n" +
+         pad + "        bs_nOE <= '1'; bs_busy <= '0'; bs_state <= VERDONE;\n" +
+         pad + "    else\n" +
+         pad + "        bs_A_mapped <= user_rom_map(to_integer(unsigned(bs_A(17 downto 14))) * 4 + 3 downto to_integer(unsigned(bs_A(17 downto 14))) * 4);\n" +
+         pad + "        bs_nOE <= '0'; bs_A_stb <= '1'; bs_state <= VER2;\n" +
+         pad + "    end if;\n" +
+         "".join(pad + f"when VER{i} => bs_state <= VER{i + 1};\n" for i in (2, 3, 4, 5)) +
+         pad + "when VER6 => sum_r <= (sum_r(14 downto 0) & sum_r(15)) + SRAM_D_in; bs_state <= VER7;\n" +
+         pad + "when VER7 => bs_state <= VER0;\n" +
+         pad + "when VERDONE => bs_state <= VERDONE;\n" +
+         pad + "when others =>                            -- catch all, never reached\n"),
+    ])
+
+
 def patch_bbc_core(path, debug=False):
     s = open(path, encoding="latin-1", newline="").read()
     for p in ("ps2_kbd_clk", "ps2_kbd_data"):
@@ -248,6 +326,8 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
         WALK = ""
     bridge = BRIDGE.replace("LED_EXPR", led_expr) + WALK
     bridge += DBG_UART if debug_leds else "    uart_tx_pin <= uart_tx;\n\n"
+    if "core_rfsh_stb" in src:
+        patch_refresh(os.path.join(os.path.dirname(path), "mem_tang_20k.vhd"))
     host = ""
     if core:
         patch_bbc_core(core, debug_leds)
@@ -267,6 +347,17 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
         bridge, n = re.subn(r"c   => powerup_reset_n[^,]*,", "c   => hard_reset_n & mem_ready & acorn_dbg_kbd,", bridge)
         if n != 1:
             sys.exit("the report's c= field was not found")
+    if debug_leds and "entity work.ElectronFpga_core" in src:
+        bridge = bridge.replace("            tx  => uart_tx_pin", "            x   => acorn_cpu_x,\n            tx  => uart_tx_pin") + DBG_CPU
+        src, n = re.subn(r"(\n\s*)(trace_sync\s*=>\s*trace_sync,)", r"\1cpu_addr => acorn_cpu_a,\1\2", src)
+        src, m = re.subn(r"(    signal acorn_machine_reset : std_logic;\n)", r"\1    signal acorn_cpu_a : std_logic_vector(15 downto 0);\n"
+                         r"    signal acorn_cpu_now : std_logic_vector(47 downto 0);\n    signal acorn_cpu_x : std_logic_vector(87 downto 0);\n    signal acorn_rom_sums : std_logic_vector(31 downto 0);\n"
+                         r"    signal acorn_cpu_t : unsigned(13 downto 0) := (others => '0');\n    signal acorn_cpu_take : std_logic := '0';\n", src)
+        src, k = re.subn(r"(\n\s*)(READY\s*=>\s*mem_ready,)", r"\1acorn_sums     => acorn_rom_sums,\1\2", src)
+        if (n, m, k) != (1, 1, 1):
+            sys.exit("the Electron's processor signals were not found")
+        patch_romcheck(os.path.join(os.path.dirname(path), "mem_tang_20k.vhd"),
+                       os.path.join(os.path.dirname(osd[-1]), "bootstrap", "bootstrap.vhd"))
     bridge = bridge.replace("HOST_PS2", host)
     if "signal rtc_mgmt_we " in src and "IncludeAnalogJS" in generics_off:
         # only the analogue joystick's I2C block drives these (the Dock's battery-backed CMOS RAM)
