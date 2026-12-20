@@ -114,7 +114,8 @@ don't append) at each milestone.
   in hoglet67's unmodified cores too; our Master's is high-pitched for an unknown reason, but `VDU 7` is right. Look again if a
   program plays wrong notes.
 
-- **SD card (2026-12-20): one card for Amiga and Acorn, not tried in the board yet.** The user wants both on one card, and later the Nano to
+- **SD card (2026-12-20): one card for Amiga and Acorn; games load with MMFS on Acorn-1 (checked by the user: `*DCAT` = 627 disks, `*DIN <n>` then Shift+Break);
+  the Master, the Atom's files and NanoMig with this card not confirmed.** The user wants both on one card, and later the Nano to
   switch between Amiga and BBC: **never format this card** (64 GB, FAT32, label AMIGA4, the Amiga files are the user's). The files of hoglet67's
   `multi_disk_image.img` (git-ignored `downloads/sdcard/`) were added beside the Amiga ones: `BEEB.MMB` (Beeb, Master, Electron: MMFS is in their
   ROMs; must lie in one piece **and in the card's first 4 GB**: MMFS counts 256-byte blocks in 24 bits, beyond that it
@@ -133,5 +134,5 @@ don't append) at each milestone.
 ## To do
 
 1. Put the games mode and UK/US in the menu at the next core build.
-2. SD access for the Pico (WiFi, disk images); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
+2. Choosing disks from the on-screen menu, a PC tool to put .ssd files into `BEEB.MMB` in place; SD access for the Pico (WiFi); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
