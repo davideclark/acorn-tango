@@ -130,7 +130,7 @@ class Launcher:
         def work(log):
             self.pico.switch(machine, log)
             log("Ctrl+Break")                       # out of whatever runs now, to a fresh BASIC prompt
-            self.pico.press_break(picolink.CTRL)
+            self.pico.reset()
             time.sleep(BOOT_WAIT[machine])
             for line in lines:
                 log(line)
@@ -155,7 +155,7 @@ class Launcher:
 
         def work(log):
             log(label)
-            self.pico.press_break(modifier)
+            self.pico.reset() if how == "ctrl" else self.pico.press_break(modifier)
         return self.act(work)
 
     def state(self, connect):

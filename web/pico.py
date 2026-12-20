@@ -13,7 +13,7 @@ RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
 IDLE = 240
 
-SHIFT, CTRL, RETURN, BREAK = 0xE1, 0xE0, 0x28, 0x45
+SHIFT, CTRL, RETURN, BREAK, CAPS = 0xE1, 0xE0, 0x28, 0x45, 0x39
 
 # Where each machine has its symbols, as in pico/FPGA-Companion/src/rp2040/acorn_keys.c: symbol -> (key, modifier)
 COMMON = {**{chr(65 + i): (4 + i, 0) for i in range(26)}, **{c: (0x1E + i, 0) for i, c in enumerate("1234567890")},
@@ -172,6 +172,13 @@ class Pico:
     def press_break(self, modifier=0):
         tap = [f"key {BREAK:02x} tap"]
         self.keys([f"key {modifier:02x} down"] + tap if modifier else tap)
+
+    def reset(self):
+        """Ctrl+Break, after letting go of what a real keyboard may hold down: Break doesn't clear held keys in these cores,
+        and an A500's Caps Lock counts as held for as long as its light is on. The tap's release clears them; if Caps Lock
+        wasn't held, the tap turns it over, and the reset sets it back."""
+        self.keys([f"key {k:02x} tap" for k in (CAPS, SHIFT, CTRL)])
+        self.press_break(CTRL)
 
     def switch(self, machine, log):
         """Change the machine and wait until the Pico, which restarts with it, says it runs."""

@@ -133,6 +133,8 @@ don't append) at each milestone.
   (`library.py`) come from the menu indexes inside the disk collection on this PC: 1215 Beeb titles from disk 0's packed `D.GAMES` (format described there), 603
   Electron ones from `GAMDATA`. About 40 Beeb titles have a special start in the index that isn't decoded (marked "note"). No Atom titles.
   Zalaga started from the page with the Electron running (22 s, checked by the user); Electron titles and second-side Beeb titles not confirmed yet.
+  The A500's Caps Lock counts as held while its light is on, and Break doesn't clear held keys in the Beeb core: typed lines then came out in lower
+  case without shifted characters. So the launcher taps Caps Lock, Shift and Ctrl before each Ctrl+Break (checked by the user).
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
