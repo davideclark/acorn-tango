@@ -1,4 +1,4 @@
 {
- "atom/890": "Keyboard only. Start: press A or B.\nLeft = Caps Lock, right = Shift, fire = left Alt.\nOn the A500 keyboard Caps Lock stays held while its light is on: press it again to stop.",
- "beeb/ZALAGA|A1-R1": "With a joystick: press Space, wait for the game's own title screen, press J, then fire.\nWith the keyboard: Space, then Return. Caps Lock = left, Ctrl = right, Return = fire."
+ "atom/890": "Keyboard only. Start: press A or B.\nLeft = Caps Lock, right = Shift, fire = left Alt.\nOn the A500 keyboard, in games mode (Ctrl + right Alt + K): Ctrl = left.",
+ "beeb/ZALAGA|A1-R1": "With a joystick: press Space, wait for the game's own title screen, press J, then fire.\nWith the keyboard: Space, then Return. Caps Lock = left, Ctrl = right, Return = fire.\nOn the A500 keyboard, in games mode (Ctrl + right Alt + K): Ctrl = left, left Alt = right."
 }

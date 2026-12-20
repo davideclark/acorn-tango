@@ -53,7 +53,7 @@ don't append) at each milestone.
   not to a Dock: after `openFPGALoader --reset` it read as jumpers = core 2 (Electron); after a real power-on it reads
   all "off" = core 0, and the **Beeb** boots ("BBC Computer 32K ... Model B MMFS SWRAM MM BASIC"). No keyboard yet
   (expected).
-- **Acorn-1's Pico runs our firmware** (`acorn7`), so it drives the SPI pins and is **not** in BOOTSEL after a
+- **Acorn-1's Pico runs our firmware** (`acorn9`, git `7854b6b`), so it drives the SPI pins and is **not** in BOOTSEL after a
   power-on. Release and `--baseline` cores drive the same pins (41/54/56): run them only with the Pico in BOOTSEL, and
   check that (RP2350 drive D:, serial `98B507D04D7C9155`) immediately before loading one. While it runs its firmware
   the Pico isn't on the PC's USB. The UF2 goes on by copying it to D: in BOOTSEL; `flash_nuke.uf2` in git-ignored
@@ -132,7 +132,7 @@ don't append) at each milestone.
   minutes, so `tools/*.py` can't connect meanwhile): machine switch, Ctrl+Break, `*DIN`, then `CHAIN`/`*RUN` or Shift+Break. Titles
   (`library.py`) come from the menu indexes inside the disk collection on this PC: 1215 Beeb titles from disk 0's packed `D.GAMES` (format described there), 603
   Electron ones from `GAMDATA`, 1105 Atom ones from the archive's own menu (`atom.py`; format described there). About 40 Beeb titles have a special start in the index that isn't decoded (marked "note").
-  Zalaga started from the page with the Electron running (22 s, checked by the user); a second-side Beeb title too (Missile Strike); an Electron title too (Chuckie Egg: Shift has to stay down about 2 s after Break there); an Atom title loads (so the Atom reads this card), playing one not confirmed.
+  Zalaga started from the page with the Electron running (22 s, checked by the user); a second-side Beeb title too (Missile Strike); an Electron title too (Chuckie Egg: Shift has to stay down about 2 s after Break there); an Atom title loads (so the Atom reads this card), Galaxians played (keys in its note).
   The Atom's ROM takes a key only after all others are up (and 0.1 s more): fast typing loses letters (the T of LIST), as on a real one.
   Atom: `*CWD /ASA/MNUG`, `*RUN <number>`, after a plain Break: **Ctrl+Break leaves the Atom's card interface off**; Shift+Break opens the archive's menu.
   No Master section: the collection has two Master versions (Elite, Dunjunz: they start on the Master), its ADFS partition only Panos tools.
@@ -145,11 +145,13 @@ don't append) at each milestone.
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
   then the Nano's cable. (The Nano's cable powers the Pico too, so it must come out first.)
-- **Keyboard layouts (`rp2040/acorn_keys.c`; `acorn7`, git `462e042`, is on Acorn-1; checked by the user 2026-12-20: symbols on the Master and Electron, Break, Ctrl+Break, games mode; Beeb and Atom not tried):**
+- **Keyboard layouts (`rp2040/acorn_keys.c`; checked by the user 2026-12-20: symbols on the Master and Electron, Break, Ctrl+Break, games mode; Beeb and Atom not tried):**
   a key types the symbol printed on it, on every machine. The user's keyboard is an A500 one (UK shape, **US symbols**, two blank keys: pound
   beside Return, `\` `|` beside left Shift) on a USB adapter (amiga-tango `firmware/amigakb`, USB 2341:8036); any other keyboard is a PC one, UK
   or US (`keyboard uk|us`). Break = **Del** on the A500 keyboard (user's choice), Pause on a PC's; Copy = Help or left Amiga. Left Alt (Shift Lock on the Beeb/Master) does nothing while typing by label: new in `acorn7`, not tried by the user yet.
   Games mode (keys by position): Ctrl + right Alt + K or `keyboard positions|labels`. Kept in the Pico's flash.
+  The A500's Caps Lock can't be held (its keyboard reports only the light), so since `acorn9` it is a 50 ms tap, and in games mode the A500's Ctrl = Caps Lock
+  and left Alt = Ctrl (Atom: left Alt stays REPT, left Amiga = Ctrl); Ctrl+Del stays Ctrl+Break. Played by the user 2026-12-20 ("at least playable").
 
 ## To do
 
