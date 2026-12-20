@@ -66,7 +66,8 @@ use ieee.numeric_std.all;
 entity acorn_osd_mix is
     generic (
         WIDTH  : integer := 720;    -- visible pixels and lines
-        HEIGHT : integer := 576
+        HEIGHT : integer := 576;
+        SCALE  : integer := 3       -- screen pixels per menu pixel, both ways
     );
     port (
         osd_clk : in  std_logic;
@@ -84,9 +85,10 @@ entity acorn_osd_mix is
 end entity;
 
 architecture rtl of acorn_osd_mix is
-    -- every menu pixel is 4 x 4 screen pixels, with a border of 8 around it
-    constant X0     : integer := (WIDTH - 512) / 2;
-    constant Y0     : integer := (HEIGHT - 256) / 2;
+    constant BOX_W  : integer := 128 * SCALE;       -- plus a border around it
+    constant BOX_H  : integer := 64 * SCALE;
+    constant X0     : integer := (WIDTH - BOX_W) / 2;
+    constant Y0     : integer := (HEIGHT - BOX_H) / 2;
     constant BORDER : integer := 8;
     constant AHEAD  : integer := 3;     -- clocks from hx to the registered pixel
     constant VBLANK : integer := 2000;  -- blank for longer than two lines: a new picture follows
@@ -102,9 +104,12 @@ architecture rtl of acorn_osd_mix is
     signal blank_cnt : integer range 0 to VBLANK := 0;
     signal blank_d   : std_logic := '1';
 
-    signal rd_addr   : std_logic_vector(9 downto 0) := (others => '0');
+    signal col       : unsigned(6 downto 0) := (others => '0');     -- menu pixel, and the screen pixel within it
+    signal row       : unsigned(5 downto 0) := (others => '0');
+    signal sub_x     : integer range 0 to SCALE - 1 := 0;
+    signal sub_y     : integer range 0 to SCALE - 1 := 0;
     signal rd_data   : std_logic_vector(7 downto 0) := (others => '0');
-    signal bit1, bit2: unsigned(2 downto 0) := (others => '0');
+    signal bit2      : unsigned(2 downto 0) := (others => '0');
     signal win1, win2, win3 : std_logic := '0';     -- in the box
     signal txt1, txt2, txt3 : std_logic := '0';     -- in the 128 x 64 picture; txt3: a lit pixel
 begin
@@ -121,14 +126,12 @@ begin
     process(clk)
     begin
         if rising_edge(clk) then
-            rd_data <= ram(to_integer(unsigned(rd_addr)));
+            rd_data <= ram(to_integer(row(5 downto 3) & col));
         end if;
     end process;
 
     process(clk)
         variable x, y : integer range -1024 to 2047;
-        variable ux   : unsigned(9 downto 0);
-        variable uy   : unsigned(9 downto 0);
     begin
         if rising_edge(clk) then
             -- hx = the number of the pixel at the input (0 while blank), hy = the number of the line
@@ -142,6 +145,15 @@ begin
                 end if;
                 if blank_d = '0' then
                     hy <= hy + 1;
+                    if hy = Y0 - 1 then
+                        row   <= (others => '0');
+                        sub_y <= 0;
+                    elsif sub_y = SCALE - 1 then
+                        row   <= row + 1;
+                        sub_y <= 0;
+                    else
+                        sub_y <= sub_y + 1;
+                    end if;
                 end if;
             else
                 hx        <= hx + 1;
@@ -156,16 +168,21 @@ begin
             y := to_integer(hy) - Y0;
             win1 <= '0';
             txt1 <= '0';
-            if x >= -BORDER and x < 512 + BORDER and y >= -BORDER and y < 256 + BORDER then win1 <= '1'; end if;
-            if x >= 0 and x < 512 and y >= 0 and y < 256 then txt1 <= '1'; end if;
-            ux := to_unsigned(x mod 1024, 10);
-            uy := to_unsigned(y mod 1024, 10);
-            rd_addr <= std_logic_vector(uy(7 downto 5)) & std_logic_vector(ux(8 downto 2));
-            bit1    <= uy(4 downto 2);
+            if x >= -BORDER and x < BOX_W + BORDER and y >= -BORDER and y < BOX_H + BORDER then win1 <= '1'; end if;
+            if x >= 0 and x < BOX_W and y >= 0 and y < BOX_H then txt1 <= '1'; end if;
+            if x = 0 then
+                col   <= (others => '0');
+                sub_x <= 0;
+            elsif sub_x = SCALE - 1 then
+                col   <= col + 1;
+                sub_x <= 0;
+            else
+                sub_x <= sub_x + 1;
+            end if;
 
             win2 <= win1;
             txt2 <= txt1;
-            bit2 <= bit1;
+            bit2 <= row(2 downto 0);
 
             win3 <= win2 and show(1);
             txt3 <= txt2 and rd_data(to_integer(bit2));
