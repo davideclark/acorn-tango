@@ -80,6 +80,12 @@ case $core in
   3) mkdir -p impl/gwsynthesis && cp ./*.data impl/gwsynthesis ;;
 esac
 
+# BASE_SOUND=1 (Beeb, Master, for listening tests of --baseline): no Dock to read the jumpers from, so HDMI sound on and co-processor off
+if [ -n "${BASE_SOUND:-}" ]; then
+  sed -i "s/hdmi_audio_en <= jumper(4);/hdmi_audio_en <= '1';/; s/copro_mode    <= not jumper(2);/copro_mode    <= '0';/" ../src/bbc_micro_tang20k.vhd
+  [ "$(grep -cE "hdmi_audio_en <= '1'; -- both jumper|copro_mode    <= '0'; -- 0 .on" ../src/bbc_micro_tang20k.vhd)" = 2 ] || { echo "BASE_SOUND: settings not found" >&2; exit 1; }
+fi
+
 # --- toolchain fixes (WSL Gowin 1.9.12 only, baseline too) ---------------------------------------------------------------------
 # Gowin 1.9.12 can't map upstream's RAM_DualPort (the Electron ULA's RAM) to a supported block RAM mode
 if [ "$core_name" = electron ] && [ -z "${GOWIN_WIN:-}" ]; then

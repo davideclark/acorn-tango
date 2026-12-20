@@ -53,7 +53,7 @@ don't append) at each milestone.
   not to a Dock: after `openFPGALoader --reset` it read as jumpers = core 2 (Electron); after a real power-on it reads
   all "off" = core 0, and the **Beeb** boots ("BBC Computer 32K ... Model B MMFS SWRAM MM BASIC"). No keyboard yet
   (expected).
-- **Acorn-1's Pico runs our firmware** (`acorn4`), so it drives the SPI pins and is **not** in BOOTSEL after a
+- **Acorn-1's Pico runs our firmware** (`acorn5`), so it drives the SPI pins and is **not** in BOOTSEL after a
   power-on. Release and `--baseline` cores drive the same pins (41/54/56): run them only with the Pico in BOOTSEL, and
   check that (RP2350 drive D:, serial `98B507D04D7C9155`) immediately before loading one. While it runs its firmware
   the Pico isn't on the PC's USB. The UF2 goes on by copying it to D: in BOOTSEL; `flash_nuke.uf2` in git-ignored
@@ -90,7 +90,7 @@ don't append) at each milestone.
   controller's state (8 = ready for keys, 10 = gave up); `s=` = bytes received from the Pico.
 
 - **Four-core image on Acorn-1 (2026-12-20):** flash 0-4 MB = `acorn_cores.bin` (md5 d238cac3..., git `616c885`, read back identical;
-  the ROMs match the release), Pico = `acorn4` (git `3cfbad0`). Switched master, electron, atom, beeb, electron with
+  the ROMs match the release), Pico = `acorn5` (git `6e28cde`). Switched master, electron, atom, beeb, electron with
   `python tools/switch_machine.py <machine> ...` (Bluetooth): all 5 reached, each within 18 s including the Bluetooth reconnects.
   The choice survives a power cycle (the Electron came back by itself). The cores built without `--slot0` follow the machine chosen on the
   Pico; `python tools/make_image.py` joins them into `fpga/out/acorn_cores.bin` (4 MB, for flash address 0; the ROMs from
@@ -107,6 +107,14 @@ don't append) at each milestone.
   "Save settings"; Co-pro per machine (it only acts on the Beeb and Master), Video shared. DVI mode itself hasn't been tried.
   Open: the Machine menu doesn't mark the running machine.
 
+- **Fast switching (2026-12-20):** `acorn_hop()` steps through the chain to the saved machine first thing after the Pico's start (it
+  used to restart itself at every core, about 3 s a step) and there is no 2 s wait for an SD card. Measured with `machine`: 50 ms
+  from the Pico's start without steps, 0.5 s with two; `switch_machine.py`'s 16-17 s is the PC's Bluetooth reconnect.
+- **Start-up sound:** the long low tone (122 Hz) is the sound chip's power-up state, until the OS silences it. The second beep is very short
+  or missing on the Beeb, and very short on the Master, in hoglet67's unmodified cores too (listened to on Acorn-1 by restarting
+  them with S1; built with `CORE_ID=-1 BASE_SOUND=1 ... --baseline`, as without a Dock HDMI sound is off). Open: on our Master
+  it is high-pitched (`VDU 7` is correct); not yet compared with Co-pro off, as the original was.
+
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
@@ -115,6 +123,6 @@ don't append) at each milestone.
 
 ## To do
 
-1. Time the machine switch itself and shorten it (the Pico waits 2 s for an SD card at each step).
+1. The Master's high-pitched start-up beep: compare Co-pro on/off.
 2. SD access for the Pico (WiFi, disk images); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
-3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse); measure the Pico reboot per multiboot hop.
+3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
