@@ -36,3 +36,6 @@ __pycache__/
 
 # The web launcher: favourites and machine choices
 /web/data/
+
+# Pictures and descriptions fetched for the web launcher (tools/fetch_media.py): copyrighted, stay on this PC
+/web/media/

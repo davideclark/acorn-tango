@@ -145,6 +145,10 @@ don't append) at each milestone.
   restarts ("Send to the controller now"). Not for 9-pin joysticks, whose signals don't go through the Pico. Played with the PS4 pad (USB) by the user 2026-12-20.
   What the launcher did on the board, with times: `web/data/actions.log` (look there first when a game "resets by itself": the Play button kept the browser's focus
   until 2026-12-20, so Space or Enter on the PC's keyboard pressed it again).
+  **Pictures, descriptions, instructions (2026-12-20):** `tools/fetch_media.py pictures|wikipedia` fills git-ignored `web/media/` (copyrighted: PC only): 1,383 Beeb and Electron
+  titles have a screenshot from the GitHub project `stardot/bbcmicro.co.uk` (never from that web site: its robots.txt forbids it; Electron titles show the BBC version, labelled), 300 an introduction
+  from Wikipedia. The Atom has no picture source. `web/instructions.py` reads instructions from the disks when a title's page opens (nothing stored). The user's own
+  descriptions: `web/descriptions.json` (in git); own or removed pictures: `web/data/` (not in git).
   Zalaga with the joystick: Space, then J on the game's own title screen (not before), then fire (checked by the user).
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.

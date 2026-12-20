@@ -6,7 +6,8 @@
 Looks and works like amiga-tango's web launcher. The titles come from the disk collection on this PC (library.py), which must
 be the one that is on the card. Acorn-1 is reached over this PC's Bluetooth (pico.py): the launcher types what you would type.
 Favourites and machine choices: web/data/prefs.json. Notes on how to start a game: web/notes.json, what
-a controller's buttons do in it: web/controls.json (both in git)."""
+a controller's buttons do in it: web/controls.json, the user's descriptions: web/descriptions.json (all in git).
+Pictures and Wikipedia's descriptions: media.py; instructions from the disks themselves: instructions.py."""
 import argparse
 import json
 import os
@@ -18,7 +19,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import atom
+import instructions
 import library
+import media
 import pico as picolink
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -62,7 +65,10 @@ def has_boot(disk):
 
 class Launcher:
     def __init__(self, path):
+        self.path = path
         self.lib = library.Library(path)
+        self.media = media.Media(HERE, self.save)
+        self.read = {}                              # instructions already read from the disks
         self.pico = picolink.Pico()
         self.prefs_path = os.path.join(HERE, "data", "prefs.json")
         self.prefs_lock = threading.Lock()
@@ -98,6 +104,25 @@ class Launcher:
             if text:
                 self.notes[tid] = text
             self.save(self.notes_path, dict(sorted(self.notes.items())))
+
+    def set_picture(self, tid, data):
+        self.title(tid)
+        with self.prefs_lock:
+            self.media.set_picture(tid, data)
+
+    def set_about(self, tid, text):
+        self.title(tid)
+        with self.prefs_lock:
+            self.media.set_about(tid, text)
+
+    def instructions(self, t):
+        if t["id"] not in self.read:
+            d = self.lib.disks[t["disk"]]
+            sides = [d] + [self.lib.disks[n] for n in (d.get("first"), d.get("second")) if n is not None]
+            on = {s["n"] for s in sides}
+            others = [o["title"] for o in self.lib.titles.values() if o["disk"] in on and o["id"] != t["id"] and o["section"] in ("beeb", "electron")]
+            self.read[t["id"]] = instructions.find(self.path, sides, t, others)
+        return self.read[t["id"]]
 
     def control(self, tid, player=None, inp=None, target=None):
         """Map one input of a title's controls, unmap it (no target), or clear them all (no input); at once if it runs."""
@@ -162,15 +187,16 @@ class Launcher:
         return {"controls": self.controls.get(t["id"], {}), "live": self.live == t["id"]}
 
     def view(self, t):
+        more = {**self.pad_view(t), **self.media.view(t["id"]), "instructions": self.instructions(t) if t["disk"] is not None else ""}
         if t["disk"] is None:                       # an Atom title: no disk, no choice of machine
-            return {**t, **self.pad_view(t), "howto": self.notes.get(t["id"], ""), "machine_default": "atom", "machine_now": "atom", "disk_name": "",
+            return {**t, **more, "howto": self.notes.get(t["id"], ""), "machine_default": "atom", "machine_now": "atom", "disk_name": "",
                     "second": None, "first": None, "files": [], "others": [], "starts": False}
         d = self.lib.disks[t["disk"]]
         files = [{"name": f["name"], "how": "chain" if f["basic"] else "run", "size": f["size"],
                   "runs": f["basic"] or 0x100 <= f["exec"] < 0x8000} for f in d["files"]]
         others = [{"id": o["id"], "title": o["title"]} for o in self.lib.titles.values()
                   if o["disk"] == t["disk"] and o["id"] != t["id"] and o["section"] in ("beeb", "electron")]
-        return {**t, **self.pad_view(t), "howto": self.notes.get(t["id"], ""), "machine_default": t["machine"], "machine_now": self.prefs["machines"].get(t["id"], t["machine"]),
+        return {**t, **more, "howto": self.notes.get(t["id"], ""), "machine_default": t["machine"], "machine_now": self.prefs["machines"].get(t["id"], t["machine"]),
                 "disk_name": d["name"], "second": d.get("second"), "first": d.get("first"), "files": files,
                 "others": sorted(others, key=lambda o: o["title"].lower()), "starts": bool(d["opt"]) or has_boot(d)}
 
@@ -276,12 +302,13 @@ class Launcher:
 class Handler(BaseHTTPRequestHandler):
     launcher = None
 
-    def _send(self, code, body, kind="application/json"):
+    def _send(self, code, body, kind="application/json", cache="no-store"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
-        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Type", kind if kind.startswith("image/") else kind + "; charset=utf-8")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(data)
 
@@ -293,9 +320,12 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/":
                 with open(os.path.join(HERE, "index.html"), "rb") as f:
                     return self._send(200, f.read(), "text/html")
+            if u.path.startswith("/pic/"):          # a picture's name is made from its contents, so it never changes
+                pic = l.media.file(*u.path.split("/")[2:4]) if u.path.count("/") == 3 else None
+                return self._send(200, *pic, cache="max-age=31536000, immutable") if pic else self._send(404, {"error": "no such picture"})
             if u.path == "/api/sections":
                 keep = ("id", "section", "title", "publisher", "disk", "folder", "note")
-                return self._send(200, {"sections": [{**s, "titles": [{k: t[k] for k in keep} for t in s["titles"]]}
+                return self._send(200, {"sections": [{**s, "titles": [{**{k: t[k] for k in keep}, "pic": l.media.picture(t["id"])} for t in s["titles"]]}
                                                      for s in l.lib.sections()], "favourites": l.prefs["favourites"]})
             if u.path == "/api/title":
                 return self._send(200, l.view(l.title(q.get("id", ""))))
@@ -311,8 +341,8 @@ class Handler(BaseHTTPRequestHandler):
             # another web site's page can't send this type without asking first, so it can't press keys here
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 return self._send(415, {"ok": False, "log": ["JSON only"]})
-            b = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 65536)) or b"{}")
             path = urlparse(self.path).path
+            b = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 4000000 if path == "/api/picture" else 65536)) or b"{}")
             if path == "/api/play":
                 r = l.start(b["id"], b.get("mode", "play"), b.get("file"))
             elif path == "/api/machine":
@@ -327,6 +357,12 @@ class Handler(BaseHTTPRequestHandler):
                 r = l.control(b["id"], b.get("player"), b.get("input"), b.get("target"))
             elif path == "/api/controls/send":
                 r = l.use_controls(b["id"])
+            elif path == "/api/picture":
+                l.set_picture(b["id"], b["data"])
+                r = {"ok": True, "pic": l.media.picture(b["id"])}
+            elif path == "/api/about":
+                l.set_about(b["id"], b["text"])
+                r = {"ok": True}
             elif path == "/api/note":
                 l.set_note(b["id"], b["text"])
                 r = {"ok": True}
