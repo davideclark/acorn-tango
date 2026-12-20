@@ -135,6 +135,8 @@ don't append) at each milestone.
   Zalaga started from the page with the Electron running (22 s, checked by the user); Electron titles and second-side Beeb titles not confirmed yet.
   The A500's Caps Lock counts as held while its light is on, and Break doesn't clear held keys in the Beeb core: typed lines then came out in lower
   case without shifted characters. So the launcher taps Caps Lock, Shift and Ctrl before each Ctrl+Break (checked by the user).
+  **Test joystick** button: shows on the Beeb's or Master's screen what it sees (`ADVAL`). Checked by the user on the Beeb, left port: fire and all directions right.
+  Zalaga needs J on its options page before 1 or 2 (its "RETURN or (fire)" text shows either way).
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;

@@ -22,6 +22,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 COLLECTION = os.path.join(HERE, "..", "downloads", "sdcard", "multi_disk_image.img")
 BOOT_WAIT = {"beeb": 2.5, "master": 3.5, "electron": 3.0}      # seconds from Ctrl+Break to the BASIC prompt, with room
 DISK_MACHINES = ("beeb", "master", "electron")                  # the Atom can't read these disks
+# shows what the Beeb or Master sees: the fire buttons (1 = joystick 1, 2 = joystick 2, 3 = both), then joystick 1's
+# left/right (left 255, right 0) and up/down (up 255, down 0), about 128 in the middle
+JOYSTICK_TEST = ('10 CLS:PRINT TAB(0,4)"FIRE  LEFT/RIGHT  UP/DOWN"',
+                 '20 PRINT TAB(0,6);ADVAL(0)AND3;TAB(6,6);ADVAL(1)DIV256;"   ";TAB(18,6);ADVAL(2)DIV256;"   ":GOTO 20', "RUN")
 BREAKS = {"break": ("Break", 0), "ctrl": ("Ctrl+Break", picolink.CTRL), "shift": ("Shift+Break", picolink.SHIFT)}
 
 
@@ -150,6 +154,20 @@ class Launcher:
                 log(f"already running: {name}")
         return self.act(work)
 
+    def joystick_test(self):
+        def work(log):
+            machine = self.pico.running()
+            if machine not in ("beeb", "master"):
+                machine = "beeb"
+                self.pico.switch(machine, log)
+            log("Ctrl+Break")
+            self.pico.reset()
+            time.sleep(BOOT_WAIT[machine])
+            for line in JOYSTICK_TEST:
+                log(line)
+                self.pico.type(line, machine)
+        return self.act(work)
+
     def reset(self, how):
         label, modifier = BREAKS[how]
 
@@ -212,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
                 r = l.machine(b["machine"])
             elif path == "/api/reset":
                 r = l.reset(b["how"])
+            elif path == "/api/joystick":
+                r = l.joystick_test()
             elif path == "/api/fav":
                 r = {"ok": True, "favourites": l.favourite(b["id"], b["on"])}
             elif path == "/api/choose":
