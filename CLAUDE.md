@@ -53,7 +53,7 @@ don't append) at each milestone.
   not to a Dock: after `openFPGALoader --reset` it read as jumpers = core 2 (Electron); after a real power-on it reads
   all "off" = core 0, and the **Beeb** boots ("BBC Computer 32K ... Model B MMFS SWRAM MM BASIC"). No keyboard yet
   (expected).
-- **Acorn-1's Pico runs our firmware** (`acorn5`), so it drives the SPI pins and is **not** in BOOTSEL after a
+- **Acorn-1's Pico runs our firmware** (`acorn7`), so it drives the SPI pins and is **not** in BOOTSEL after a
   power-on. Release and `--baseline` cores drive the same pins (41/54/56): run them only with the Pico in BOOTSEL, and
   check that (RP2350 drive D:, serial `98B507D04D7C9155`) immediately before loading one. While it runs its firmware
   the Pico isn't on the PC's USB. The UF2 goes on by copying it to D: in BOOTSEL; `flash_nuke.uf2` in git-ignored
@@ -90,7 +90,7 @@ don't append) at each milestone.
   controller's state (8 = ready for keys, 10 = gave up); `s=` = bytes received from the Pico.
 
 - **Four-core image on Acorn-1 (2026-12-20):** flash 0-4 MB = `acorn_cores.bin` (md5 d238cac3..., git `616c885`, read back identical;
-  the ROMs match the release), Pico = `acorn5` (git `6e28cde`). Switched master, electron, atom, beeb, electron with
+  the ROMs match the release), Pico then = `acorn5` (git `6e28cde`). Switched master, electron, atom, beeb, electron with
   `python tools/switch_machine.py <machine> ...` (Bluetooth): all 5 reached, each within 18 s including the Bluetooth reconnects.
   The choice survives a power cycle (the Electron came back by itself). The cores built without `--slot0` follow the machine chosen on the
   Pico; `python tools/make_image.py` joins them into `fpga/out/acorn_cores.bin` (4 MB, for flash address 0; the ROMs from
@@ -118,14 +118,14 @@ don't append) at each milestone.
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
   then the Nano's cable. (The Nano's cable powers the Pico too, so it must come out first.)
-- **Keyboard layouts (`rp2040/acorn_keys.c`; `acorn6`, git `b0a193d`, is on Acorn-1; checked by the user 2026-12-20: symbols on the Master and Electron, Break, Ctrl+Break, games mode; Beeb and Atom not tried):**
+- **Keyboard layouts (`rp2040/acorn_keys.c`; `acorn7`, git `462e042`, is on Acorn-1; checked by the user 2026-12-20: symbols on the Master and Electron, Break, Ctrl+Break, games mode; Beeb and Atom not tried):**
   a key types the symbol printed on it, on every machine. The user's keyboard is an A500 one (UK shape, **US symbols**, two blank keys: pound
   beside Return, `\` `|` beside left Shift) on a USB adapter (amiga-tango `firmware/amigakb`, USB 2341:8036); any other keyboard is a PC one, UK
-  or US (`keyboard uk|us`). Break = **Del** on the A500 keyboard (user's choice), Pause on a PC's; Copy = Help or left Amiga. Left Alt (Shift Lock on the Beeb/Master) does nothing while typing by label: in `acorn7` (git `462e042`), built, not flashed yet.
+  or US (`keyboard uk|us`). Break = **Del** on the A500 keyboard (user's choice), Pause on a PC's; Copy = Help or left Amiga. Left Alt (Shift Lock on the Beeb/Master) does nothing while typing by label: new in `acorn7`, not tried by the user yet.
   Games mode (keys by position): Ctrl + right Alt + K or `keyboard positions|labels`. Kept in the Pico's flash.
 
 ## To do
 
-1. Flash `acorn7` (Shift Lock change); put the games mode and UK/US in the menu at the next core build.
+1. Put the games mode and UK/US in the menu at the next core build.
 2. SD access for the Pico (WiFi, disk images); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
