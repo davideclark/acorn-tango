@@ -112,7 +112,7 @@ don't append) at each milestone.
   from the Pico's start without steps, 0.5 s with two; `switch_machine.py`'s 16-17 s is the PC's Bluetooth reconnect.
 - **Dead Electron with a blank screen, cause found and fixed in the core (2026-12-20; fixed Electron and Atom are in Acorn-1's flash, checked by the user from the menu):** the memory controller ignores a write that comes
   during a refresh, and the Electron and Atom refresh in step with the processor clock also while their ROMs are copied from the flash, so on some starts the copy
-  was damaged (21 of 100 resets; with the fix 0 of 100). `patch_refresh()` in `patch_top.py` stops the refresh during the copy. The Beeb and Master don't refresh that way. A start
+  was damaged (21 of 100 resets; with the fix 0 of 100). `patch_refresh()` in `patch_top.py` stops the refresh during the copy. The Beeb and Master don't refresh that way. The weak spot is upstream's: write-up and draft pull requests in `docs/upstream-rom-copy-refresh.md` (nothing sent; the user decides). A start
   with `DEBUG_LEDS=1` reports two checksums of the ROMs (from the flash, read back from memory; both F38E when right) and what the processor runs.
   COM7 can go silent after loader use: replug the Nano's cable.
 
