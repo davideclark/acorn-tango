@@ -34,7 +34,9 @@ JOYSTICK_TEST = ('10 CLS:PRINT TAB(0,4)"FIRE  LEFT/RIGHT  UP/DOWN"',
                  '20 PRINT TAB(0,6);ADVAL(0)AND3;TAB(6,6);ADVAL(1)DIV256;"   ";TAB(18,6);ADVAL(2)DIV256;"   ":GOTO 20', "RUN")
 # after a line, until the next can be typed: the Atom has no keyboard buffer, so the card must be done first
 LINE_WAIT = {"beeb": 0.3, "master": 0.3, "electron": 0.3, "atom": 1.5}
-FULL_RESET = ("beeb", "master")                                 # these get their ROMs afresh before a game: after Citadel the Beeb had lost BASIC ("Language?")
+FULL_RESET = ("beeb", "master", "electron")                     # these get their ROMs afresh before a game: after Citadel the Beeb had lost BASIC ("Language?");
+# the Electron also keeps its F1-F4 speed (and memory board mode) through Ctrl+Break: Elite gave "Bad command" there after a while
+COPRO = ("beeb", "master")
 FULL_RESET_WAIT = 0.5                                           # for copying the ROMs, on top of BOOT_WAIT
 DIN_WAIT = 1.2                                                  # a *DIN has finished with the card
 # the controller's inputs as the Pico names them (padmap.c); what each can do: an Acorn key (USB usage in hex, sent to the
@@ -282,7 +284,7 @@ class Launcher:
 
         def work(log):
             switched = self.pico.switch(machine, log)       # a core just loaded has fresh ROMs
-            copro = machine in FULL_RESET and self.copro_off(log)
+            copro = machine in COPRO and self.copro_off(log)
             self.live = None
             self.pico.command("padmap clear")       # the last game's controls would press keys into this
             # out of whatever runs now, to a fresh BASIC prompt
