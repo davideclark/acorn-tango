@@ -32,7 +32,7 @@ don't append) at each milestone.
   **Use Gowin 1.9.11.03** (Windows, `C:\Gowin`, the script's default): cores built with 1.9.12.04 don't start on the
   board. `DEBUG_LEDS=1` adds a status report on the Tang's UART (`fpga/common/acorn_dbg_uart.vhd`).
 
-## Current state (2026-12-19)
+## Current state (2026-12-20)
 
 - `upstream/TangNano20KMultiboot` submodule at `release_11` (`5bef5e6`); design in `docs/design.md` (route agreed by
   the user: a bridge in each core speaking the FPGA-Companion protocol, patched into a copy of upstream's top).
@@ -53,7 +53,7 @@ don't append) at each milestone.
   not to a Dock: after `openFPGALoader --reset` it read as jumpers = core 2 (Electron); after a real power-on it reads
   all "off" = core 0, and the **Beeb** boots ("BBC Computer 32K ... Model B MMFS SWRAM MM BASIC"). No keyboard yet
   (expected).
-- **Acorn-1's Pico runs our firmware** (`acorn0-test`), so it drives the SPI pins and is **not** in BOOTSEL after a
+- **Acorn-1's Pico runs our firmware** (`acorn1`, git `f131aa6`), so it drives the SPI pins and is **not** in BOOTSEL after a
   power-on. Release and `--baseline` cores drive the same pins (41/54/56): run them only with the Pico in BOOTSEL, and
   check that (RP2350 drive D:, serial `98B507D04D7C9155`) immediately before loading one. While it runs its firmware
   the Pico isn't on the PC's USB. The UF2 goes on by copying it to D: in BOOTSEL; `flash_nuke.uf2` in git-ignored
@@ -79,16 +79,23 @@ don't append) at each milestone.
   builds (core ID 0, next 0) at flash address 0, in place of the release Beeb; slots 1-3 and the ROMs stay.
 
 - **Beeb and Master bridged (`--slot0`, Gowin 1.9.11.03, timing met), run from RAM on Acorn-1:** the Beeb starts and a USB
-  keyboard types on it. The Master starts ("Acorn MOS ... MMFS ... BASIC") but **its keyboard doesn't work yet** (cause
-  unknown). Their bridge runs on `clock_48`; `fpga/common/ps2_dev.vhd` answers the keyboard commands these cores send.
+  keyboard types on it. The Master starts ("Acorn MOS ... MMFS ... BASIC") and a USB keyboard types on it (after a power cycle;
+  before that it was dead because of the Pico bug below). Their bridge runs on `clock_48`; `fpga/common/ps2_dev.vhd` answers the keyboard commands these cores send.
   `patch_top.py` also makes the Master copy the co-processor setting to its CMOS RAM at the end of the reset
   (before that it always started in the co-processor). The Electron and Atom were rebuilt with the same files but those
   builds haven't run on the board; flash slot 0 still holds the earlier Electron.
 
+- **Pico bug fixed (`5d54db2`, our first change to FPGA-Companion):** `sys_get_config()` returned with the SPI bus locked when the
+  core was replaced while the Pico was reading its settings (the Pico restarts itself at each core load). Bluetooth went on
+  working but no key or joystick reached the core until a power cycle; `version` then shows no `core:` line. With the old
+  firmware a Beeb load followed at once by a Master load triggered it; with `acorn1`, 10 of 10 such loads were fine.
+- Diagnostic builds (`DEBUG_LEDS=1`) of the Beeb/Master report `c=` = reset released, memory ready, then the keyboard
+  controller's state (8 = ready for keys, 10 = gave up); `s=` = bytes received from the Pico.
+
 ## To do
 
 1. Confirm the DB9 ports on Acorn-1 (Electron: `?&FCC0` / `?&FCD0`, 1 up, 2 down, 4 left, 8 right, 16 fire).
-2. Fix the Master's keyboard, then a full multiboot image
+2. A full multiboot image of the four bridged cores
    and the Machine menu entry back (`LOCK_MACHINE` false).
 3. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 4. PS/2 mouse from the Pico (Atom/Beeb AMX mouse); measure the Pico reboot per multiboot hop.
