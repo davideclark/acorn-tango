@@ -35,7 +35,7 @@ JOYSTICK_TEST = ('10 CLS:PRINT TAB(0,4)"FIRE  LEFT/RIGHT  UP/DOWN"',
 # after a line, until the next can be typed: the Atom has no keyboard buffer, so the card must be done first
 LINE_WAIT = {"beeb": 0.3, "master": 0.3, "electron": 0.3, "atom": 1.5}
 FULL_RESET = ("beeb", "master")                                 # these get their ROMs afresh before a game: after Citadel the Beeb had lost BASIC ("Language?")
-FULL_RESET_WAIT = 2.0                                           # until the core's keyboard takes keys again
+FULL_RESET_WAIT = 0.5                                           # for copying the ROMs, on top of BOOT_WAIT
 DIN_WAIT = 1.2                                                  # a *DIN has finished with the card
 # the controller's inputs as the Pico names them (padmap.c); what each can do: an Acorn key (USB usage in hex, sent to the
 # core as it is) or a joystick action. The Pico's port 2 is the Acorns' joystick 1
@@ -256,11 +256,10 @@ class Launcher:
             raise picolink.PicoError(f"co-processor: {r}")
         return True
 
-    def full_reset(self, machine, log):
-        if machine in FULL_RESET:
-            log("full reset")
-            self.pico.full_reset()
-            time.sleep(FULL_RESET_WAIT)
+    def full_reset(self, log):
+        log("full reset")
+        self.pico.full_reset()
+        time.sleep(FULL_RESET_WAIT)
 
     def start(self, tid, mode="play", file=None):
         t = self.title(tid)
@@ -281,12 +280,14 @@ class Launcher:
         def work(log):
             switched = self.pico.switch(machine, log)       # a core just loaded has fresh ROMs
             copro = machine in FULL_RESET and self.copro_off(log)
-            if copro or not switched:
-                self.full_reset(machine, log)
             self.live = None
             self.pico.command("padmap clear")       # the last game's controls would press keys into this
-            log("Break" if machine == "atom" else "Ctrl+Break")     # out of whatever runs now, to a fresh BASIC prompt
-            self.pico.reset(machine)
+            # out of whatever runs now, to a fresh BASIC prompt
+            if machine in FULL_RESET and (copro or not switched):
+                self.full_reset(log)
+            else:
+                log("Break" if machine == "atom" else "Ctrl+Break")
+                self.pico.reset(machine)
             time.sleep(BOOT_WAIT[machine])
             for line in lines:
                 log(line)
@@ -330,9 +331,11 @@ class Launcher:
         def work(log):
             if how == "ctrl":
                 machine = self.pico.running()
-                self.full_reset(machine, log)
-                log(label)
-                self.pico.reset(machine)
+                if machine in FULL_RESET:
+                    self.full_reset(log)
+                else:
+                    log(label)
+                    self.pico.reset(machine)
             else:
                 log(label)
                 self.pico.press_break(modifier)

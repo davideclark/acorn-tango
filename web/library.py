@@ -104,6 +104,8 @@ class Library:
             if after and name.endswith("0") and after["name"].upper() in (name[:-1] + "1", name[:-1] + "2") and 20 <= n <= 766 \
                     and not (299 <= n <= 352):
                 c["second"], after["first"] = n + 1, n
+            elif after and name == "BAD APPLE" and after["name"].upper() == "BAD APPLE 2":       # added by tools/bad_apple.py
+                c["second"], after["first"] = n + 1, n
         self.problems = []
         self._beeb(path, byname)
         self._electron(path, byname)

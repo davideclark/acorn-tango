@@ -210,11 +210,16 @@ class Pico:
         """Ctrl+Break (the Atom: Break, because with Ctrl it leaves its card interface off), after letting go of what a real keyboard may hold down: Break doesn't clear held keys in these cores,
         and an A500's Caps Lock counts as held for as long as its light is on. The tap's release clears them; if Caps Lock
         wasn't held, the tap turns it over, and the reset sets it back."""
-        self.keys([f"key {k:02x} tap" for k in (CAPS, SHIFT, CTRL)])
+        self.let_go()
         self.press_break(0 if machine == "atom" else CTRL)
 
+    def let_go(self):
+        self.keys([f"key {k:02x} tap" for k in (CAPS, SHIFT, CTRL)])
+
     def full_reset(self):
-        """The core's power-up reset: it copies its ROMs from the flash again, which no kind of Break does."""
+        """The core's power-up reset: it copies its ROMs from the flash again, which no kind of Break does. Held keys are
+        let go of first, as in reset(): no Ctrl+Break is needed after it."""
+        self.let_go()
         r = self.command("reset")
         if not r.startswith("OK"):
             raise PicoError(f"reset: {r}")

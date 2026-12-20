@@ -139,6 +139,7 @@ don't append) at each milestone.
   **"Language ?" on the Beeb (2026-12-20, after Citadel):** no BASIC found at a reset; Ctrl+Break didn't cure it, a full reset (the Pico's `reset`: ROMs copied from the
   flash again) did (checked by the user). So the launcher does one before each Beeb or Master title and on "Reset Acorn". Cause not found: the core should block writes to BASIC's
   slot, and nothing in Citadel's files was seen to write there. If it comes back, note the game played before; after various games, suspect the core's memory.
+  The full reset needs no Ctrl+Break after it (BASIC after 3 s on the Beeb, 4 s on the Master).
   Before a Beeb or Master title it also switches the co-processor off (`set C 0`, then the full reset); the setting saved in the Pico stays.
   Stryker's Run on the Master (Machine: Master on its page; better graphics than on the Beeb) checked by the user 2026-12-20.
   Before `CHAIN` it types `PAGE=&1900` (or the title's own address, from the table in `D.GAMES`), as the disks' menus do: BASIC starts lower here, and machine code
@@ -160,6 +161,11 @@ don't append) at each milestone.
   from Wikipedia. The Atom has no picture source. `web/instructions.py` reads instructions from the disks when a title's page opens (nothing stored). The user's own
   descriptions: `web/descriptions.json` (in git); own or removed pictures: `web/data/` (not in git).
   Zalaga with the joystick: Space, then J on the game's own title screen (not before), then fire (checked by the user).
+- **Bad Apple (Bitshifters demo, disk 360; 2026-12-20): prepared, NOT yet on the card or in the PC's image.** The collection has only side 1 (it crashed after 1:41). `tools/bad_apple.py
+  <BEEB.MMB or .img> [--write]` puts side 2 into the empty disk 361 in place and changes two bytes of the player; run it on the card's `BEEB.MMB` **and** on
+  `downloads/sdcard/multi_disk_image.img`, then restart the launcher, which then types `DIN 0 360` and `DIN 2 361`. Uneven music, likely cause (seen in a 6502 simulation, not yet checked on the
+  board): the player's sound routine ends with `CLI`, so the picture's timer can interrupt the music routine; if the timer starts at an unlucky moment of the screen's
+  cycle, up to 34 of 50 beats a second are left out. With the two bytes changed (`PHP`/`PLP`) none were, over the whole film, at any moment tried.
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
