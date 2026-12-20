@@ -53,7 +53,7 @@ don't append) at each milestone.
   not to a Dock: after `openFPGALoader --reset` it read as jumpers = core 2 (Electron); after a real power-on it reads
   all "off" = core 0, and the **Beeb** boots ("BBC Computer 32K ... Model B MMFS SWRAM MM BASIC"). No keyboard yet
   (expected).
-- **Acorn-1's Pico runs our firmware** (`acorn1`, git `f131aa6`), so it drives the SPI pins and is **not** in BOOTSEL after a
+- **Acorn-1's Pico runs our firmware** (`acorn2`), so it drives the SPI pins and is **not** in BOOTSEL after a
   power-on. Release and `--baseline` cores drive the same pins (41/54/56): run them only with the Pico in BOOTSEL, and
   check that (RP2350 drive D:, serial `98B507D04D7C9155`) immediately before loading one. While it runs its firmware
   the Pico isn't on the PC's USB. The UF2 goes on by copying it to D: in BOOTSEL; `flash_nuke.uf2` in git-ignored
@@ -66,24 +66,19 @@ don't append) at each milestone.
 
 - **Phase 1: the bridged Electron and Atom work on Acorn-1 (2026-12-19):** built with Gowin 1.9.11.03 and loaded into
   the FPGA's RAM, both start, and a USB keyboard on the Pico types on the Electron. A USB joystick and pad work on the Electron
-  (2026-12-19); the DB9 ports are not confirmed yet. Flash slot 0
-  holds the clean Electron (`electron-slot0.bin`, md5 55fa8c6e..., read back identical) and starts it
-  after a power-on. Bridge: SPI link (system control: status,
+  (2026-12-19); the DB9 ports are not confirmed yet. Bridge: SPI link (system control: status,
   set value, IRQ, menu XML; HID: PS/2 keyboard FIFO, joysticks, DB9), PS/2 keyboard sender, 74LV165 emulation (Dock
   v1.00 layout, two joysticks: Pico pad 1 OR DB9 A, pad 2 OR DB9 B), power-up reset held until the Pico releases `R`
   (3 s timeout without a Pico). Fits, timing met, all pins locked as the shield needs. Pico
   firmware unchanged (generic core ID 0; it reads the menu from the core). No OSD or SD-through-FPGA yet, so the Pico
   menu is invisible (Esc/F12 closes it if it opens) and its WiFi settings/ini can't be read.
-  **Machine locked to the running core** (`LOCK_MACHINE`): the other cores in flash are release builds that drive the
-  Pico's pins 41/54/56, so they must never start while the Pico runs firmware. Test images are `--slot0`
-  builds (core ID 0, next 0) at flash address 0, in place of the release Beeb; slots 1-3 and the ROMs stay.
+  Test images for RAM are `--slot0` builds (core ID 0, next 0, never hand over).
 
 - **Beeb and Master bridged (`--slot0`, Gowin 1.9.11.03, timing met), run from RAM on Acorn-1:** the Beeb starts and a USB
   keyboard types on it. The Master starts ("Acorn MOS ... MMFS ... BASIC") and a USB keyboard types on it (after a power cycle;
   before that it was dead because of the Pico bug below). Their bridge runs on `clock_48`; `fpga/common/ps2_dev.vhd` answers the keyboard commands these cores send.
   `patch_top.py` also makes the Master copy the co-processor setting to its CMOS RAM at the end of the reset
-  (before that it always started in the co-processor). The Electron and Atom were rebuilt with the same files but those
-  builds haven't run on the board; flash slot 0 still holds the earlier Electron.
+  (before that it always started in the co-processor).
 
 - **Pico bug fixed (`5d54db2`, our first change to FPGA-Companion):** `sys_get_config()` returned with the SPI bus locked when the
   core was replaced while the Pico was reading its settings (the Pico restarts itself at each core load). Bluetooth went on
@@ -92,15 +87,18 @@ don't append) at each milestone.
 - Diagnostic builds (`DEBUG_LEDS=1`) of the Beeb/Master report `c=` = reset released, memory ready, then the keyboard
   controller's state (8 = ready for keys, 10 = gave up); `s=` = bytes received from the Pico.
 
-- **Four-core image built, not yet on the board (2026-12-20):** the cores built without `--slot0` follow the machine chosen on the
+- **Four-core image on Acorn-1 (2026-12-20):** flash 0-4 MB = `acorn_cores.bin` (md5 60196f8d..., read back identical; the ROMs
+  match the release), Pico = `acorn2` (git `53dd1bb`). Switched master, electron, atom, beeb, electron with
+  `python tools/switch_machine.py <machine> ...` (Bluetooth): all 5 reached, each within 18 s including the Bluetooth reconnects.
+  Not checked yet: the choice after a power cycle, and keyboard/picture in each of these builds. The cores built without `--slot0` follow the machine chosen on the
   Pico; `python tools/make_image.py` joins them into `fpga/out/acorn_cores.bin` (4 MB, for flash address 0; the ROMs from
-  0x500000 stay upstream's). **Never load one of these cores into RAM while slots 1-3 hold the release cores**: it could hand
+  0x500000 stay upstream's). **Never load one of these cores into RAM on a board whose slots 1-3 hold the release cores**: it could hand
   over to them. New Pico command `machine [beeb|master|electron|atom]` (`rp2040/acorn.c`): kept in the Pico's flash, in the
-  sector below the Bluetooth pairings, and sent to each core before it leaves its reset. Needs both the image and the new firmware.
+  sector below the Bluetooth pairings, and sent to each core before it leaves its reset. To identify Acorn-1 before a flash: compare the first 64 KB with `acorn_cores.bin`.
 
 ## To do
 
 1. Confirm the DB9 ports on Acorn-1 (Electron: `?&FCC0` / `?&FCD0`, 1 up, 2 down, 4 left, 8 right, 16 fire).
-2. Write the four-core image and its Pico firmware to Acorn-1; test every switch and time it; Machine entry in the menu.
+2. Check the machine choice after a power cycle; time the switch itself (the Pico waits 2 s for an SD card at each step).
 3. OSD overlay and SD access for the Pico; Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 4. PS/2 mouse from the Pico (Atom/Beeb AMX mouse); measure the Pico reboot per multiboot hop.
