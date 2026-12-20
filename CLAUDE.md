@@ -110,19 +110,18 @@ don't append) at each milestone.
 - **Fast switching (2026-12-20):** `acorn_hop()` steps through the chain to the saved machine first thing after the Pico's start (it
   used to restart itself at every core, about 3 s a step) and there is no 2 s wait for an SD card. Measured with `machine`: 50 ms
   from the Pico's start without steps, 0.5 s with two; `switch_machine.py`'s 16-17 s is the PC's Bluetooth reconnect.
-- **Start-up sound:** the long low tone (122 Hz) is the sound chip's power-up state, until the OS silences it. The second beep is very short
-  or missing on the Beeb, and very short on the Master, in hoglet67's unmodified cores too (listened to on Acorn-1 by restarting
-  them with S1; built with `CORE_ID=-1 BASE_SOUND=1 ... --baseline`, as without a Dock HDMI sound is off). Open: on our Master
-  it is high-pitched (`VDU 7` is correct); not yet compared with Co-pro off, as the original was.
+- **Start-up sounds: left as they are (user, 2026-12-20), details in `docs/startup-sounds.md`.** The very short or missing second beep is
+  in hoglet67's unmodified cores too; our Master's is high-pitched for an unknown reason, but `VDU 7` is right. Look again if a
+  program plays wrong notes.
 
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
   then the Nano's cable. (The Nano's cable powers the Pico too, so it must come out first.)
-- The user's keyboard is an Amiga one on a USB adapter (amiga-tango `firmware/amigakb`), so symbols don't match its labels; a key map is a possible later job.
+- The user's keyboard is an Amiga one on a USB adapter (amiga-tango `firmware/amigakb`), so symbols don't match its labels (to do 1).
 
 ## To do
 
-1. The Master's high-pitched start-up beep: compare Co-pro on/off.
+1. Amiga keyboard layout on the Pico (proposed: match the labels, switchable to positions for games; not decided yet).
 2. SD access for the Pico (WiFi, disk images); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
