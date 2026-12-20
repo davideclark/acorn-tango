@@ -117,7 +117,9 @@ don't append) at each milestone.
 - **SD card (2026-12-20): one card for Amiga and Acorn, not tried in the board yet.** The user wants both on one card, and later the Nano to
   switch between Amiga and BBC: **never format this card** (64 GB, FAT32, label AMIGA4, the Amiga files are the user's). The files of hoglet67's
   `multi_disk_image.img` (git-ignored `downloads/sdcard/`) were added beside the Amiga ones: `BEEB.MMB` (Beeb, Master, Electron: MMFS is in their
-  ROMs; must lie in one piece, checked) and `MENU`, `LIB`, `MANPAGES`, `ASA` (Atom). The Master's ADFS partition of that image is not on it.
+  ROMs; must lie in one piece **and in the card's first 4 GB**: MMFS counts 256-byte blocks in 24 bits, beyond that it
+  reads, and would write, inside other files. So 226 ADFs of `Games\A` and `Games\B` were moved up the card; backup in `downloads/sdcard/amiga-moved/`.
+  Don't delete and copy `BEEB.MMB` again without checking its place: `downloads/sdcard/place_beeb.py` put it there) and `MENU`, `LIB`, `MANPAGES`, `ASA` (Atom). The Master's ADFS partition of that image is not on it.
 - **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
   use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
