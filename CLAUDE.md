@@ -114,7 +114,13 @@ don't append) at each milestone.
   `bash fpga/sim/run_sdc_tb.sh` in WSL (GHDL installed there). At its start the Pico renews the hold (`R=1`), mounts the card, reads `config.ini`
   (WiFi) and BEEB.MMB's catalogue (`acorn_disks.c`; `machine` reports "card: 628 disks ... read in 311 ms") and skips the Amiga-only
   steps (title list, disk images, WHDLoad pad maps, a card `config.xml`). MMFS afterwards checked by the user: `*DCAT`, Chuckie Egg, Beeb games.
-  Flash 0-4 MB = `acorn_cores.bin` md5 32ceae18... (git `1797481`, read back identical), Pico = `sd1` (`1797481`).
+- **Disks in the on-screen menu (2026-12-21, used by the user: "works great"):** `<fileselector ext="mmbdisk">` lists the disks read at the start, by letter
+  then name, only the running machine's (Electron: 511 on or ELK); choosing one does the launcher's sequence (full reset, `*DIN 0 <n>`, the second side
+  in drive 2 by `web/library.py`'s rule (119 pairs, Bad Apple included), Shift+Break with Shift held 2 s). Not on the Atom.
+- **Cold start fixed (2026-12-21):** after a power-on the Beeb's/Master's bridge clock (PLL on the board's clock chip, set up by the BL616 then) is not
+  settled when the FPGA first answers: about 200 ms of status replies with wrong bits, the menu read failed (no menu, no Options). The Pico now waits for
+  five identical status replies (`acorn_status_settle`, ~0.3 s). `machine trace` shows the start step by step with times.
+  Flash 0-4 MB = `acorn_cores.bin` md5 0ff23246... (git `ac5ce42`, read back identical), Pico = `disks3` (`b793ac4`).
   Open: the Machine menu doesn't mark the running machine.
 
 - **Fast switching (2026-12-20):** `acorn_hop()` steps through the chain to the saved machine first thing after the Pico's start (it
@@ -203,7 +209,7 @@ don't append) at each milestone.
 
 ## To do
 
-1. Choosing disks from the on-screen menu (next: the list from `acorn_disks.c` in the menu, then `*DIN` + Shift+Break typed by the Pico), a PC tool to put .ssd files into `BEEB.MMB` in place; WiFi on the Pico now that it reads `config.ini` (not tried); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
+1. Disks for the Atom in the menu (its own archive, not BEEB.MMB); a PC tool to put .ssd files into `BEEB.MMB` in place; WiFi on the Pico now that it reads `config.ini` (not tried); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 2. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
 3. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
    rescue core's size before fixing that system's flash layout).
