@@ -191,8 +191,8 @@ don't append) at each milestone.
 
 ## To do
 
-1. Try Pipe Mania (Electron, disk 604) and Firetrack beyond its first level (disk 119) from the launcher: they re-initialise the
-   filing system like Cholo, so they get `*FX253,0`
+1. Try Pipe Mania (Electron, disk 604) from the launcher: it re-initialises the filing system like Cholo, so it gets `*FX253,0`
+   (Firetrack, the other one, reached its second world with it: user 2026-12-21)
    (`docs/upstream-mmfs-osword7f.md`, second issue); note the result there.
 2. Put the games mode and UK/US in the menu at the next core build.
 3. Choosing disks from the on-screen menu, a PC tool to put .ssd files into `BEEB.MMB` in place; SD access for the Pico (WiFi); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
