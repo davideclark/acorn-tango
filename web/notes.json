@@ -1,5 +1,6 @@
 {
  "atom/890": "Keyboard only. Start: press A or B.\nLeft = Caps Lock, right = Shift, fire = left Alt.\nOn the A500 keyboard, in games mode (Ctrl + right Alt + K): Ctrl = left.",
  "beeb/AIRLIFT|SU1-R1": "Joystick supported: press fire on the high-score screen to play with the joystick, Space to play with the keys (or the pad mapped to keys). Keys: Z left, X right, * up, ? down, Return fire/bomb.",
+ "beeb/REVS|AC2-R1": "To drive: press T (repeatedly) until the engine starts. Q = gear up, Tab = gear down: gear 1 is neutral, so press Q until the gear stick shows a gear. Hold S for throttle (let go of Q/Tab: a held gear key keeps the clutch out). A = brake, L / ; = steer left / right, hold Space for full lock.\nIn a race the lights turn blue once the engine runs (you can rev but not move); go on green. Practice has no lights.\nShift+Copy pause, Shift+Delete resume. Shift+f1 / Shift+f2 switch the joystick setting: if S does nothing, try the other.\n(Keys from Mark Moxon's documented Revs source, revs.bbcelite.com.)",
  "beeb/ZALAGA|A1-R1": "With a joystick: press Space, wait for the game's own title screen, press J, then fire.\nWith the keyboard: Space, then Return. Caps Lock = left, Ctrl = right, Return = fire.\nOn the A500 keyboard, in games mode (Ctrl + right Alt + K): Ctrl = left, left Alt = right."
 }
