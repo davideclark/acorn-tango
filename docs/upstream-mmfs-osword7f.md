@@ -57,9 +57,9 @@ BASIC) and for writes to FILEV (`STA`/`STX`/`STY &0212/&0213`, `STA &0200,X/Y`, 
 | 693 | `$.INIT` | (Superior "Play It Again Sam", Electron) | Same loader at &1400, but nothing on the disk runs it (`!BOOT` chains `MENU`; no file names INIT) |
 | 119 | `$.!FTRACK` | Firetrack | Resets all vectors from the MOS table, but before its next OSWORD &7F it calls OSBYTE &8F, service &12, Y=4 (select DFS), which gives FILEV back to MMFS: **works** (played by the user on Acorn-1, 2026-12-21) |
 | 110 | `$.REDARW2` | Red Arrows | The vector-page copy is in what looks like dead data; its two OSWORD &7F calls run with FILEV untouched: **works** (played by the user on Acorn-1, 2026-12-21) |
-| 42 | `$.REVSGo` | Revs (`REVSldr` -> `*RevsGO`) | Points FILEV/FSCV at &0900/&0907, then has code that loads with OSWORD &7F &57 (read deleted data) and retries until the result is 0 or &20, which an ignored call leaves as it is: **likely affected, to be tried on the board** |
+| 42 | `$.REVSGo` | Revs (`REVSldr` -> `*RevsGO`) | Points FILEV/FSCV at &0900/&0907, then has code that loads with OSWORD &7F &57 (read deleted data) and retries until the result is 0 or &20, which an ignored call leaves as it is. Looked likely to be affected, but **loads and runs** (user on Acorn-1, 2026-12-21), so that code path isn't taken here |
 
-Not covered by the scan: code that is packed or encrypted on the disk, and OSWORD &7F called through an address built at run
+All five checked. Not covered by the scan: code that is packed or encrypted on the disk, and OSWORD &7F called through an address built at run
 time. A title that ends in "Bad program", a blank screen or a hang right after its loader runs is worth checking for this.
 
 ## Draft issue for hoglet67/MMFS
