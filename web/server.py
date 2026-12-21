@@ -29,6 +29,7 @@ import pico as picolink
 HERE = os.path.dirname(os.path.abspath(__file__))
 COLLECTION = os.path.join(HERE, "..", "downloads", "sdcard", "multi_disk_image.img")
 BOOT_WAIT = {"beeb": 2.5, "master": 3.5, "electron": 3.0, "atom": 3.0}      # seconds from Ctrl+Break to the BASIC prompt, with room
+PICO_HOST = "acorn-1.local"                                    # the Pico on WiFi (its name: Pico command "name")
 DISK_MACHINES = ("beeb", "master", "electron")                  # the Atom can't read these disks
 # shows what the Beeb or Master sees: the fire buttons (1 = joystick 1, 2 = joystick 2, 3 = both), then joystick 1's
 # left/right (left 255, right 0) and up/down (up 255, down 0), about 128 in the middle
@@ -377,6 +378,12 @@ class Launcher:
 
     # ---- adding a disk image to the collection: the card over WiFi and the PC's copy (adddisk.py)
     def pico_address(self, log):
+        try:                                        # its name on the network ([NETWORK] NAME in the card's config.ini)
+            host = socket.gethostbyname(PICO_HOST)
+            log(f"Acorn-1 on WiFi: {PICO_HOST} = {host}")
+            return host
+        except OSError:
+            pass
         r = self.pico.command("wifi status")
         m = re.search(r"connected: .*?(\d+\.\d+\.\d+\.\d+)", r)
         if not m:

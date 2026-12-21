@@ -128,7 +128,8 @@ don't append) at each milestone.
 - **WiFi (2026-12-21):** the Pico joins the network in the card's `config.ini` by itself (`davesoffice`, DHCP, was 192.168.1.90; `wifi status` over
   Bluetooth tells). Telnet and FTP work over it. While the machine runs, any card access by the Pico holds the machine in reset (the FPGA then gives
   the card to the Pico); 4 s after the last sector the Pico re-reads its disk lists if it wrote, and lets the machine go (it starts afresh).
-  FTP: listing 0.9 s, 200 KB written in 2.6 s.
+  FTP: listing 0.9 s, 200 KB written in 2.6 s. Core ID: the Pico knows our cores by the status reply's fifth byte, A0-A3 (NanoMig sends 00
+  there, so the Acorn code stays off with an Amiga core); the generic core-ID byte stays 0, nothing to change for the merge.
 - **Add disk (launcher, 2026-12-21):** `web/adddisk.py` (page: Add disk on the start page; also a command) writes an .ssd/.dsd into free slots of
   `BEEB.MMB` on the card over WiFi (FTP REST+STOR, in place) and into the PC's copy; Beeb below 511, Electron from 511, a .dsd's sides as `...0`/`...1`
   side by side (the second-side rule). Added disks: `web/added.json` (in git), listed in their machine's games list. Podd added as disk 5 by the user.
@@ -204,8 +205,8 @@ don't append) at each milestone.
   `downloads/sdcard/multi_disk_image.img`, and the launcher types `DIN 0 360` and `DIN 2 361`. Uneven music, cause (found in a 6502 simulation; the fix works on the
   board): the player's sound routine ends with `CLI`, so the picture's timer can interrupt the music routine; if the timer starts at an unlucky moment of the screen's
   cycle, up to 34 of 50 beats a second are left out. With the two bytes changed (`PHP`/`PLP`) none were, over the whole film, at any moment tried.
-- **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, "Amiga Tango Pico"; other Picos nearby belong to the Amigas, never
-  use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
+- **Tools over Bluetooth** (Acorn-1's Pico is `2C:CF:67:EC:50:E2`, named **Acorn-1** since 2026-12-21 (`name Acorn-1`: `[NETWORK] NAME` in the
+  card's `config.ini`, it was Amiga-4 there), `acorn-1.local` on WiFi; other Picos nearby belong to the Amigas, never use those): `tools/pico_cmd.py <command> ...`, `tools/type_keys.py 'text\n'` (Electron layout), `tools/switch_machine.py`.
 - New Pico firmware: both USB cables out, hold BOOTSEL, Pico cable in; check the serial, copy the UF2 to the RP2350 drive;
   then the Nano's cable. (The Nano's cable powers the Pico too, so it must come out first.)
 - **Keyboard layouts (`rp2040/acorn_keys.c`; checked by the user 2026-12-20: symbols on the Master and Electron, Break, Ctrl+Break, games mode; Beeb and Atom not tried):**
@@ -218,7 +219,6 @@ don't append) at each milestone.
 
 ## To do
 
-1. Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
-2. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
-3. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
+1. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
+2. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
    rescue core's size before fixing that system's flash layout).
