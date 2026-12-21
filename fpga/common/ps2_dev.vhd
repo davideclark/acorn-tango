@@ -8,6 +8,10 @@
 -- host_clk/host_data stay at '1' and that half is optimised away.
 -- All inside the FPGA and on one clock, so there are no tristates: host_* is what the core pulls low, ps2_* is the line
 -- both ends see.
+-- MOUSE: the replies of a plain 3-byte PS/2 mouse instead (reset FF -> FA AA 00, identify F2 -> FA 00, status E9 ->
+-- FA 00 02 64, anything else FA); enabled = data reporting on (F4 on, F5/F6/FF off). The Beeb's AMX mouse
+-- (quadrature_controller.vhd) resets it, tries the wheel mouse's knock (sample rates 200 100 80), reads the ID, sets
+-- resolution and rate and enables it.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -15,7 +19,8 @@ use ieee.numeric_std.all;
 
 entity ps2_dev is
     generic (
-        CLK_HZ : integer := 27_000_000
+        CLK_HZ : integer := 27_000_000;
+        MOUSE  : boolean := false
     );
     port (
         clk       : in  std_logic;
@@ -25,7 +30,8 @@ entity ps2_dev is
         host_clk  : in  std_logic := '1';
         host_data : in  std_logic := '1';
         ps2_clk   : out std_logic;
-        ps2_data  : out std_logic
+        ps2_data  : out std_logic;
+        enabled   : out std_logic         -- MOUSE: the host has turned data reporting on
     );
 end entity;
 
@@ -46,8 +52,9 @@ architecture rtl of ps2_dev is
     signal is_key : std_logic := '0';                 -- the frame being sent is a key, not a reply
     signal again  : std_logic := '0';                 -- a key frame was cut short by the host: send it again
     signal cmd    : std_logic_vector(7 downto 0) := (others => '0');
-    signal reply  : std_logic_vector(23 downto 0) := (others => '0');   -- next reply in the low byte
-    signal nreply : integer range 0 to 3 := 0;
+    signal reply  : std_logic_vector(31 downto 0) := (others => '0');   -- next reply in the low byte
+    signal nreply : integer range 0 to 4 := 0;
+    signal en     : std_logic := '0';
 
     function make_frame(b : std_logic_vector(7 downto 0)) return std_logic_vector is
         variable p : std_logic := '1';
@@ -59,6 +66,7 @@ architecture rtl of ps2_dev is
     end function;
 begin
 
+    enabled  <= en;
     ps2_clk  <= clk_o and host_clk;
     ps2_data <= data_o and host_data;
 
@@ -76,7 +84,7 @@ begin
                         st <= INHIBIT;
                     elsif nreply /= 0 then
                         frame  <= make_frame(reply(7 downto 0));
-                        reply  <= x"00" & reply(23 downto 8);
+                        reply  <= x"00" & reply(31 downto 8);
                         nreply <= nreply - 1;
                         is_key <= '0';
                         st     <= SEND;
@@ -158,17 +166,44 @@ begin
                         timer <= 0;
                         if bitn = 10 then
                             data_o <= '1';
-                            case cmd is
-                                when x"FF" =>                        -- reset: ack, self-test passed
-                                    reply  <= x"00AAFA";
-                                    nreply <= 2;
-                                when x"F2" =>                        -- identify: ack, a keyboard
-                                    reply  <= x"83ABFA";
-                                    nreply <= 3;
-                                when others =>                       -- set LEDs, its data byte, anything else: ack
-                                    reply  <= x"0000FA";
-                                    nreply <= 1;
-                            end case;
+                            if not MOUSE then
+                                case cmd is
+                                    when x"FF" =>                    -- reset: ack, self-test passed
+                                        reply  <= x"0000AAFA";
+                                        nreply <= 2;
+                                    when x"F2" =>                    -- identify: ack, a keyboard
+                                        reply  <= x"0083ABFA";
+                                        nreply <= 3;
+                                    when others =>                   -- set LEDs, its data byte, anything else: ack
+                                        reply  <= x"000000FA";
+                                        nreply <= 1;
+                                end case;
+                            else
+                                again <= '0';                        -- a command drops a packet byte cut short
+                                case cmd is
+                                    when x"FF" =>                    -- reset: ack, self-test passed, ID 0
+                                        reply  <= x"0000AAFA";
+                                        nreply <= 3;
+                                        en     <= '0';
+                                    when x"F2" =>                    -- identify: ack, a plain mouse
+                                        reply  <= x"000000FA";
+                                        nreply <= 2;
+                                    when x"E9" =>                    -- status: ack, stream mode, resolution 2, rate 100
+                                        reply  <= x"640200FA";
+                                        nreply <= 4;
+                                    when x"F4" =>                    -- enable reporting
+                                        reply  <= x"000000FA";
+                                        nreply <= 1;
+                                        en     <= '1';
+                                    when x"F5" | x"F6" =>            -- disable, defaults
+                                        reply  <= x"000000FA";
+                                        nreply <= 1;
+                                        en     <= '0';
+                                    when others =>                   -- rates, resolution, their data bytes: ack
+                                        reply  <= x"000000FA";
+                                        nreply <= 1;
+                                end case;
+                            end if;
                             st <= GAP;
                         else
                             bitn <= bitn + 1;

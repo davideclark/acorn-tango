@@ -46,6 +46,11 @@ entity acorn_tango_bridge is
         ps2_data       : out std_logic;
         ps2_host_clk   : in  std_logic := '1';   -- what the core pulls low (Beeb, Master: they talk to the keyboard)
         ps2_host_data  : in  std_logic := '1';
+        -- the PS/2 mouse (Beeb, Master: the AMX mouse on the user port), from the Pico's mouse reports
+        ps2m_clk       : out std_logic;
+        ps2m_data      : out std_logic;
+        ps2m_host_clk  : in  std_logic := '1';
+        ps2m_host_data : in  std_logic := '1';
         js_clk         : in  std_logic;
         js_load_n      : in  std_logic;
         js_data        : out std_logic;
@@ -72,6 +77,9 @@ end entity;
 architecture rtl of acorn_tango_bridge is
     signal sys_strobe, hid_strobe, osd_strobe, spi_start : std_logic;
     signal spi_data, sys_dout, hid_dout      : std_logic_vector(7 downto 0);
+    signal mouse_btn     : std_logic_vector(2 downto 0);
+    signal mouse_dx, mouse_dy : std_logic_vector(7 downto 0);
+    signal mouse_stb     : std_logic;
     signal sdc_strobe    : std_logic;
     signal sdc_dout      : std_logic_vector(7 downto 0);
     signal sdc_own       : std_logic;
@@ -196,8 +204,26 @@ begin
             kbd_byte       => kbd_byte,
             kbd_valid      => kbd_valid,
             kbd_take       => kbd_take,
+            mouse_btn      => mouse_btn,
+            mouse_dx       => mouse_dx,
+            mouse_dy       => mouse_dy,
+            mouse_stb      => mouse_stb,
             joystick0      => joy0,
             joystick1      => joy1
+        );
+
+    mouse : entity work.acorn_mouse
+        generic map (CLK_HZ => CLK_HZ)
+        port map (
+            clk       => clk,
+            btn       => mouse_btn,
+            dx        => mouse_dx,
+            dy        => mouse_dy,
+            stb       => mouse_stb,
+            host_clk  => ps2m_host_clk,
+            host_data => ps2m_host_data,
+            ps2_clk   => ps2m_clk,
+            ps2_data  => ps2m_data
         );
 
     kbd : entity work.ps2_dev
@@ -210,7 +236,8 @@ begin
             host_clk  => ps2_host_clk,
             host_data => ps2_host_data,
             ps2_clk  => ps2_clk,
-            ps2_data => ps2_data
+            ps2_data => ps2_data,
+            enabled  => open
         );
 
     -- joysticks: DB9 pins synchronised, then in the Pico's bit order (as NanoMig's top.sv):

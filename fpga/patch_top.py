@@ -14,8 +14,9 @@ level of hierarchy above it breaks Gowin's SDRAM inference). Changes:
     card while the machine is held in reset
   * where upstream let go of one of those ports ('Z'), it now drives '1' (what the pull-up gave)
   * the bridge runs on the clock named by --clk (default sys_clk=27000000; the Beeb and Master's sys_clk is 135 MHz)
-  * --core (Beeb, Master): the core's open-collector drive of the keyboard lines is taken out of the copied core (two
-    drivers inside the FPGA); its separate ps2_kbd_*_o outputs go to the bridge instead, which joins both ends
+  * --core (Beeb, Master): the core's open-collector drive of the keyboard and mouse lines is taken out of the copied
+    core (two drivers inside the FPGA); its separate ps2_kbd_*_o / ps2_mse_*_o outputs go to the bridge instead, which
+    joins both ends. The mouse ports (ps2_mouse_*) become internal too: the bridge's PS/2 mouse is the AMX mouse's
   * and rtc.vhd next to it copies the co-processor setting into the CMOS RAM at the end of the reset (see patch_rtc)
   * --osd: the Pico's menu over the picture. The files from the HDMI encoder up to the core's top, innermost first: the
     encoder gets acorn_osd_mix in front of it, the others pass the overlay's signals on
@@ -180,7 +181,7 @@ def patch_romcheck(mem, boot):
 
 def patch_bbc_core(path, debug=False):
     s = open(path, encoding="latin-1", newline="").read()
-    for p in ("ps2_kbd_clk", "ps2_kbd_data"):
+    for p in ("ps2_kbd_clk", "ps2_kbd_data", "ps2_mse_clk", "ps2_mse_data"):
         s, n = re.subn(rf"(\n\s*{p}\s*:\s*)inout", r"\1in   ", s)
         s, m = re.subn(rf"\n\s*{p}\s*<=\s*'0' when[^;]*;", "", s)
         if (n, m) != (1, 1):
@@ -244,6 +245,7 @@ def patch_rtc(path):
 
 
 def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi2", core=None, unlock=False, osd=()):
+    internal = INTERNAL + (["ps2_mouse_clk", "ps2_mouse_data"] if core else [])
     src = open(path, encoding="utf-8").read()
 
     ent_start = src.index("\nentity ")
@@ -259,7 +261,7 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
 
     # ports -> signals
     decls = []
-    for p in INTERNAL:
+    for p in internal:
         m = re.search(rf"\n\s*{p}\s*:\s*(?:in|out|inout)\s+([^;\n]*?)\s*;[^\n]*", ports)
         if not m:
             sys.exit(f"port {p} not found")
@@ -309,7 +311,7 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
     # (pa_en, the Electron's I2C on the audio pins, ...). Only plain "<name> <= ...;" statements are changed.
     arch = src.index(m.group(0))
     body = src[arch:]
-    for p in INTERNAL:
+    for p in internal:
         body = re.sub(rf"(\n\s*{p}\s*<=[^;]*;)", lambda mm: mm.group(1).replace("'Z'", "'1'"), body)
     src = src[:arch] + body
 
@@ -351,10 +353,19 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
                          r"\g<0>\1ps2_kbd_clk_o   => ps2_host_clk,\1ps2_kbd_data_o  => ps2_host_data,", src)
         if n != 1:
             sys.exit("ps2_kbd_data mapping not found")
+        src, n = re.subn(r"(\n\s*)ps2_mse_data\s*=>\s*ps2_mouse_data,",
+                         r"\g<0>\1ps2_mse_clk_o   => ps2m_host_clk,\1ps2_mse_data_o  => ps2m_host_data,", src)
+        if n != 1:
+            sys.exit("ps2_mse_data mapping not found")
         src = src.replace("    signal acorn_machine_reset : std_logic;",
-                          "    signal acorn_machine_reset : std_logic;\n    signal ps2_host_clk, ps2_host_data : std_logic;", 1)
+                          "    signal acorn_machine_reset : std_logic;\n    signal ps2_host_clk, ps2_host_data : std_logic;"
+                          "\n    signal ps2m_host_clk, ps2m_host_data : std_logic;", 1)
         host = ("            ps2_host_clk   => ps2_host_clk,\n"
-                "            ps2_host_data  => ps2_host_data,\n")
+                "            ps2_host_data  => ps2_host_data,\n"
+                "            ps2m_clk       => ps2_mouse_clk,\n"
+                "            ps2m_data      => ps2_mouse_data,\n"
+                "            ps2m_host_clk  => ps2m_host_clk,\n"
+                "            ps2m_host_data => ps2m_host_data,\n")
     if core and debug_leds:
         # c= in the report: reset released, memory ready, then the 6 bits of the keyboard controller's state
         src = re.sub(r"(\n\s*)(ps2_kbd_clk\s*=>\s*ps2_clk,)", r"\1acorn_dbg_kbd => acorn_dbg_kbd,\1\2", src, count=1)
@@ -386,7 +397,7 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
     src = src[:k] + "\n" + bridge + src[k + 1:]
 
     open(path, "w", encoding="utf-8", newline="\n").write(src)
-    print(f"patched {path}: {len(INTERNAL)} ports made internal, bridge added")
+    print(f"patched {path}: {len(internal)} ports made internal, bridge added")
 
 
 if __name__ == "__main__":

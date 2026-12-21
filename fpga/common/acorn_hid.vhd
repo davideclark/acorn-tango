@@ -4,7 +4,7 @@
 --   CMD 0  version: 01 00
 --   CMD 1  keyboard: HID code (bit 7 = release), a filler byte, then the PS/2 Set-2 bytes for that key
 --          (FPGA-Companion's ps2helper.c). The PS/2 bytes go into a FIFO for the PS/2 keyboard sender.
---   CMD 2  mouse: buttons, dx, dy[, wheel]   (not used yet: phase 2)
+--   CMD 2  mouse: buttons (bit 0 left, 1 right, 2 middle), dx, dy (signed, y down), [wheel]: to acorn_mouse.vhd
 --   CMD 3  joystick: device (0/1), state (bit 0 right, 1 left, 2 down, 3 up, 4 fire, 5 fire 2; 1 = pressed),
 --          then analog x/y and extra buttons (ignored)
 --   CMD 4  read the DB9 ports: 00, fire2 fire up down left right of port A (1 = pressed)
@@ -28,6 +28,12 @@ entity acorn_hid is
         kbd_valid      : out std_logic;                      -- a byte is waiting
         kbd_take       : in  std_logic;                      -- the sender took it
 
+        -- the mouse: one pulse per report
+        mouse_btn      : out std_logic_vector(2 downto 0);
+        mouse_dx       : out std_logic_vector(7 downto 0);
+        mouse_dy       : out std_logic_vector(7 downto 0);
+        mouse_stb      : out std_logic;
+
         joystick0      : out std_logic_vector(7 downto 0);   -- the Pico's pads, 1 = pressed
         joystick1      : out std_logic_vector(7 downto 0)
     );
@@ -47,11 +53,19 @@ architecture rtl of acorn_hid is
     signal wr_ptr  : unsigned(3 downto 0) := (others => '0');
     signal rd_ptr  : unsigned(3 downto 0) := (others => '0');
     signal count   : unsigned(4 downto 0) := (others => '0');
+    signal m_btn   : std_logic_vector(2 downto 0) := (others => '0');
+    signal m_dx    : std_logic_vector(7 downto 0) := (others => '0');
+    signal m_dy    : std_logic_vector(7 downto 0) := (others => '0');
+    signal m_stb   : std_logic := '0';
     signal push    : std_logic;
     signal pop     : std_logic;
 begin
 
     data_out  <= dout;
+    mouse_btn <= m_btn;
+    mouse_dx  <= m_dx;
+    mouse_dy  <= m_dy;
+    mouse_stb <= m_stb;
     joystick0 <= joy0;
     joystick1 <= joy1;
 
@@ -65,6 +79,7 @@ begin
     process(clk)
     begin
         if rising_edge(clk) then
+            m_stb <= '0';
             if push = '1' then
                 fifo(to_integer(wr_ptr)) <= data_in;
                 wr_ptr <= wr_ptr + 1;
@@ -91,6 +106,10 @@ begin
                         when x"00" =>
                             if state = 0 then dout <= x"01"; end if;
                             if state = 1 then dout <= x"00"; end if;
+                        when x"02" =>
+                            if state = 0 then m_btn <= data_in(2 downto 0); end if;
+                            if state = 1 then m_dx <= data_in; end if;
+                            if state = 2 then m_dy <= data_in; m_stb <= '1'; end if;
                         when x"03" =>
                             if state = 0 then device <= data_in; end if;
                             if state = 1 then

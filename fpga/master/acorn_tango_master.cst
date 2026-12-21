@@ -21,11 +21,7 @@ IO_PORT "reconfig_n" IO_TYPE=LVCMOS33;
 IO_LOC  "key_conf" 75;
 IO_PORT "key_conf" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 
-// PS/2 mouse (nothing connected on this board)
-IO_LOC  "ps2_mouse_clk" 85;
-IO_PORT "ps2_mouse_clk" IO_TYPE=LVCMOS33 PULL_MODE=UP;
-IO_LOC  "ps2_mouse_data" 80;
-IO_PORT "ps2_mouse_data" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+// PS/2 mouse: inside the FPGA (the bridge's acorn_mouse.vhd, from the Pico); pins 85 and 80 stay free
 
 // HDMI
 IO_LOC "tmds_d_p[0]" 35;
