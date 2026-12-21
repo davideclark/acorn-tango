@@ -5,7 +5,7 @@
 
 Looks and works like amiga-tango's web launcher. The titles come from the disk collection on this PC (library.py), which must
 be the one that is on the card. Acorn-1 is reached over this PC's Bluetooth (pico.py): the launcher types what you would type.
-Favourites and machine choices: web/data/prefs.json. Notes on how to start a game: web/notes.json, what
+Favourites and machine choices: web/data/prefs.json. Titles found to work on the board: web/tested.json (in git). Notes on how to start a game: web/notes.json, what
 a controller's buttons do in it: web/controls.json, the user's descriptions: web/descriptions.json (all in git).
 Pictures and Wikipedia's descriptions: media.py; instructions from the disks themselves: instructions.py."""
 import argparse
@@ -131,6 +131,11 @@ class Launcher:
         self.controls_path = os.path.join(HERE, "controls.json")
         with open(self.controls_path, encoding="utf-8") as f:
             self.controls = json.load(f)
+        self.tested_path = os.path.join(HERE, "tested.json")      # title -> the day it was found to work on the board
+        self.tested = {}
+        if os.path.exists(self.tested_path):
+            with open(self.tested_path, encoding="utf-8") as f:
+                self.tested = json.load(f)
         self.live = None                            # the title whose controls the Pico has
         self.busy = threading.Lock()
         self.error = ""
@@ -215,6 +220,15 @@ class Launcher:
             self.prefs["favourites"] = [x for x in self.prefs["favourites"] if x != tid] + ([tid] if on else [])
             self.save_prefs()
             return self.prefs["favourites"]
+
+    def set_tested(self, tid, on):
+        self.title(tid)
+        with self.prefs_lock:
+            self.tested.pop(tid, None)
+            if on:
+                self.tested[tid] = time.strftime("%Y-%m-%d")
+            self.save(self.tested_path, dict(sorted(self.tested.items())))
+            return self.tested
 
     def choose(self, tid, machine):
         t = self.title(tid)
@@ -405,7 +419,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/sections":
                 keep = ("id", "section", "title", "publisher", "disk", "folder", "note")
                 return self._send(200, {"sections": [{**s, "titles": [{**{k: t[k] for k in keep}, "pic": l.media.picture(t["id"])} for t in s["titles"]]}
-                                                     for s in l.lib.sections()], "favourites": l.prefs["favourites"]})
+                                                     for s in l.lib.sections()], "favourites": l.prefs["favourites"],
+                                         "tested": l.tested})
             if u.path == "/api/title":
                 return self._send(200, l.view(l.title(q.get("id", ""))))
             if u.path == "/api/state":
@@ -430,6 +445,8 @@ class Handler(BaseHTTPRequestHandler):
                 r = l.reset(b["how"])
             elif path == "/api/joystick":
                 r = l.joystick_test()
+            elif path == "/api/tested":
+                r = {"ok": True, "tested": l.set_tested(b["id"], b["on"])}
             elif path == "/api/fav":
                 r = {"ok": True, "favourites": l.favourite(b["id"], b["on"])}
             elif path == "/api/control":

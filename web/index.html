@@ -60,6 +60,8 @@
   .letters button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   .letters button.star { color: #ffcc33; } .letters button.star.on { color: var(--accent-ink); }
   .badge.fav { color: #ffcc33; border-color: #ffcc33; } .btn.fav { color: #ffcc33; border-color: #ffcc33; }
+  .letters button.tick { color: #5fd38d; } .letters button.tick.on { color: var(--accent-ink); }
+  .badge.ok { color: #5fd38d; border-color: #5fd38d; } .btn.ok { color: #5fd38d; border-color: #5fd38d; }
   .btn.busy { opacity: .6; }   /* sent, the Pico not answered yet */
   .grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); align-content: start; }
   .row { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: flex;
@@ -165,7 +167,7 @@ function searchKey(s) {
 function searchMatches(title, queryKey) { return !queryKey || searchKey(title).includes(queryKey); }
 // search-key-end
 
-let lib = null, favs = new Set(), state = {}, busy = false;
+let lib = null, favs = new Set(), tested = {}, state = {}, busy = false;   // tested: title -> day it was found to work
 let view = { name: "landing" }, stack = [];   // the page shown and where Back goes
 
 // ---------------------------------------------------------------- talking to the server
@@ -242,6 +244,7 @@ function rows(shown, empty) {
 function rowHtml(t) {
   const cls = { beeb: "bbc", electron: "elk", atom: "atom" }[t.section] || "", b = [];
   if (favs.has(t.id)) b.push('<span class="badge fav">★</span>');
+  if (tested[t.id]) b.push(`<span class="badge ok" title="Works on the board (${esc(tested[t.id])})">✓ tested</span>`);
   if (t.note) b.push(`<span class="badge warn" title="${esc(t.note)}">note</span>`);
   const sub = ["disks", "more"].includes(t.section) ? `Disk ${t.disk}` : t.publisher;
   return `<div class="row" data-a="open" data-k="${esc(t.id)}">${t.pic ? `<img class="ico" src="${esc(t.pic)}" alt="" loading="lazy">` :
@@ -264,17 +267,17 @@ const PAGES = {
   },
 
   list() {
-    // the star is a filter over the letters: on, only favourites, and only the letters that have some
+    // the star and the tick are filters over the letters: on, only favourites / tested titles, and only the letters that have some
     const s = section(view.s), q = searchKey(view.q);
-    const pool = view.fav ? s.titles.filter(t => favs.has(t.id)) : s.titles;
+    const pool = s.titles.filter(t => (!view.fav || favs.has(t.id)) && (!view.tested || tested[t.id]));
     const of = (t) => s.id === "disks" ? String(Math.floor(t.disk / 100) * 100) : t.folder;
     const letters = [...new Set(pool.map(of))];
     if (!letters.includes(view.letter)) view.letter = letters.includes("A") ? "A" : letters[0];
     header(s.name, `<input id="search" type="search" placeholder="Search ${esc(s.name.toLowerCase())}" value="${esc(view.q || "")}">`,
-      `<nav class="letters"><button data-a="favmode" class="star${view.fav ? " on" : ""}" title="Favourites only">★</button>${letters.map(l =>
+      `<nav class="letters"><button data-a="favmode" class="star${view.fav ? " on" : ""}" title="Favourites only">★</button><button data-a="testmode" class="tick${view.tested ? " on" : ""}" title="Tested titles only">✓</button>${letters.map(l =>
         `<button data-a="letter" data-l="${esc(l)}" class="${!q && l === view.letter ? "on" : ""}">${esc(l)}</button>`).join("")}</nav>`);
     $("#main").innerHTML = rows(pool.filter(t => q ? found(t, q) : of(t) === view.letter),
-      q ? "Nothing matches" : view.fav ? "No favourites here yet: open a title and press ☆ Favourite" : "Nothing here yet");
+      q ? "Nothing matches" : view.fav || view.tested ? `No ${[view.fav && "favourites", view.tested && "tested titles"].filter(Boolean).join(" that are also ")} here yet` : "Nothing here yet");
     $("#search").oninput = (e) => { view.q = e.target.value; render(); };
   },
 
@@ -284,7 +287,7 @@ const PAGES = {
     if (t.error) { header("Not found"); $("#main").innerHTML = `<div class="empty">${esc(t.error)}</div>`; return; }
     view.t = t;
     header(t.title);
-    const game = !!t.program, fav = favs.has(t.id);
+    const game = !!t.program, fav = favs.has(t.id), ok = tested[t.id];
     const facts = [["Publisher", t.publisher], ["Kind", t.genre], ["Collection", (t.collections || []).join(", ")], ["Disk", t.disk != null ? `${t.disk} (${t.disk_name})` : ""],
       ["Second side", t.second != null ? `disk ${t.second}, in drive 2` : ""], ["First side", t.first != null ? `disk ${t.first}, in drive 0` : ""],
       ["Program", t.disk != null ? t.program : ""]].filter(([, v]) => v).map(([n, v]) => `<div>${n}: ${esc(v)}</div>`).join("");
@@ -300,6 +303,7 @@ const PAGES = {
           ${game && t.starts ? `<button class="btn" data-a="playdisk" title="Start the disk itself">Disk's own menu</button>` : ""}
           <button class="btn" data-a="controls" title="What the controller's buttons do in this title">Controls${Object.keys(t.controls).length ? " ✓" : ""}</button>
           <button class="btn${fav ? " fav" : ""}" data-a="fav">${fav ? "★ Favourite" : "☆ Favourite"}</button>
+          <button class="btn${ok ? " ok" : ""}" data-a="tested" title="${ok ? `Marked as working on the board on ${esc(ok)}: press to take it off` : "Mark it as working on the board"}">${ok ? "✓ Tested" : "Mark tested"}</button>
         </div></div></div>
       <div><h3>How to start and play</h3>${view.edit ?
         `<textarea id="note" rows="4" maxlength="2000" style="width:100%" placeholder="For example: press Space, then J, then fire">${esc(t.howto)}</textarea>
@@ -415,6 +419,7 @@ document.addEventListener("click", async (e) => {
   if (a === "section") return go("list", { s: b.dataset.s });
   if (a === "letter") { view.letter = b.dataset.l; view.q = ""; return render(); }
   if (a === "favmode") { view.fav = !view.fav; return render(); }
+  if (a === "testmode") { view.tested = !view.tested; return render(); }
   if (a === "open") return go("title", { k: b.dataset.k });
   if (a === "machine") return run(`Start the ${MACHINES[b.dataset.m]}`, "/api/machine", { machine: b.dataset.m });
   if (a === "play") return run(`Play ${t.title}`, "/api/play", { id: t.id });
@@ -447,6 +452,11 @@ document.addEventListener("click", async (e) => {
     if (r.ok) { view.editAbout = false; render(); }
     return toast(r.ok ? "Description saved" : "Not saved: " + (r.log || []).join(" "));
   }
+  if (a === "tested") {
+    const on = !tested[t.id], r = await api("/api/tested", { id: t.id, on });
+    if (r.ok) { tested = r.tested; render(); }
+    return toast(r.ok ? (on ? "Marked as tested" : "No longer marked as tested") : "Not changed: " + (r.log || []).join(" "));
+  }
   if (a === "fav") {
     const on = !favs.has(t.id), r = await api("/api/fav", { id: t.id, on });
     if (r.ok) { favs = new Set(r.favourites); render(); }
@@ -457,6 +467,7 @@ document.addEventListener("click", async (e) => {
 (async () => {
   lib = await api("/api/sections");
   favs = new Set(lib.favourites);
+  tested = lib.tested || {};
   render();
   refreshState(true);
   setInterval(() => { if (!busy) refreshState(false); }, 10000);
