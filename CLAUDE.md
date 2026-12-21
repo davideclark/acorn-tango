@@ -226,5 +226,8 @@ don't append) at each milestone.
 ## To do
 
 1. The AMX ROM for the Beeb/Master (the user's to find) and AMX software to try; the Atom's GODIL pointer mouse if any software wants it.
-2. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
+2. The Master's CMOS RAM kept over a power-off (the shield has no battery RTC/CMOS: its I2C pins are the Pico link): the core reports CMOS
+   writes, the Pico keeps a copy in its flash and puts it back at each start (as M/C/H). Then the ICE-6502 debugger as a build option
+   (`DEBUGGER=1`, like `DEBUG_LEDS`) for test cores in RAM, for faults that only show on the board (check it fits with the bridge and menu).
+3. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
    rescue core's size before fixing that system's flash layout).
