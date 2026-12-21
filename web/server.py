@@ -59,9 +59,9 @@ SKIP_LINE_0 = {(196, "$.AIRLIFT"): "?&12CF=?&21E:?&12D0=?&21F"}
 # or hard Break (the launcher's full reset or Ctrl+Break), MMFS's service 2 marks a pending reset, and the *DISC then puts
 # the card's default disks back in the drives: the next *LOAD finds nothing and the game hangs (Cholo, going through a
 # door; checked on Acorn-1 2026-12-21). *FX253,0 makes the last Break a soft one, so MMFS keeps the inserted disks.
-# Found by scanning the collection for that call: 121 (Cholo), 604 (Pipe Mania, Electron: not tried). 119 (Firetrack) makes
-# it too but works.
-SOFT_BREAK_DISKS = {121, 604}
+# Found by scanning the collection for that call: 121 (Cholo), 604 (Pipe Mania, Electron: not tried), 119 (Firetrack: its
+# first level works without it, but it makes the call again later in its code, so it gets it too).
+SOFT_BREAK_DISKS = {119, 121, 604}
 
 
 def file_page(f):
