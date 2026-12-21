@@ -194,6 +194,7 @@ async function run(heading, path, body) {
     $("#ovlog").textContent = (r.log || []).join(NL);
     $("#ovh").textContent = heading + (r.ok ? ": done" : ": failed");
     if (r.ok) setTimeout(() => $("#overlay").classList.remove("open"), 900); else $("#ovclose").style.display = "";
+    return r;
   } catch (e) {
     $("#ovh").textContent = heading + ": " + e; $("#ovclose").style.display = "";
   } finally { busy = false; clearTimeout(slow); $("#ovs").textContent = ""; refreshState(false); }
@@ -246,6 +247,7 @@ function rowHtml(t) {
   if (favs.has(t.id)) b.push('<span class="badge fav">★</span>');
   if (tested[t.id]) b.push(`<span class="badge ok" title="Works on the board (${esc(tested[t.id])})">✓ tested</span>`);
   if (t.note) b.push(`<span class="badge warn" title="${esc(t.note)}">note</span>`);
+  if (t.added) b.push('<span class="badge added" title="Put in with Add disk">added</span>');
   const sub = ["disks", "more"].includes(t.section) ? `Disk ${t.disk}` : t.publisher;
   return `<div class="row" data-a="open" data-k="${esc(t.id)}">${t.pic ? `<img class="ico" src="${esc(t.pic)}" alt="" loading="lazy">` :
     `<div class="ico ${cls}">${esc(t.section === "disks" ? t.disk : t.title.slice(0, 2).toUpperCase())}</div>`}
@@ -258,12 +260,37 @@ const PAGES = {
   landing() {
     const q = searchKey(view.q);
     header("ACORN LAUNCHER", `<input id="search" type="search" placeholder="Search all titles" value="${esc(view.q || "")}"><span class="sp"></span>
+      <button class="btn" data-a="adddisk" title="Put an .ssd or .dsd disk image into BEEB.MMB on the card, over WiFi">Add disk</button>
       <div class="seg" title="The machine that runs now. Press another to change to it">${Object.entries(MACHINES).map(([m, n]) =>
         `<button data-a="machine" data-m="${m}" class="${m === state.machine ? "cur" : ""}">${n}</button>`).join("")}</div>`);
     $("#main").innerHTML = q ? rows(lib.sections.flatMap(s => s.titles.filter(t => found(t, q))), "Nothing matches") :
       `<div class="tiles">${lib.sections.map(s => `<div class="tile" data-a="section" data-s="${s.id}">
         <b>${esc(s.name)}</b><span>${s.titles.length} entries</span></div>`).join("")}</div>`;
     $("#search").oninput = (e) => { view.q = e.target.value; render(); };
+  },
+
+  // a disk image into BEEB.MMB: on the card over WiFi, and in the PC's copy (adddisk.py)
+  adddisk() {
+    const d = view.d || {};
+    header("Add a disk");
+    const where = d.preview?.ok ? d.preview.slots.map(x => `disk ${x.n}: ${x.name}`).join(", ") : "";
+    $("#main").innerHTML = `<div class="detail">
+      <div class="note">An .ssd (one side) or .dsd (two sides) goes into free slots of BEEB.MMB on the board's card, over WiFi, and into this PC's
+        copy. The machine is held while the card is written and starts afresh a few seconds later. The new disk shows under More and Disks
+        here, and in the on-screen menu's Disks.</div>
+      <div class="acts"><button class="btn primary" data-a="diskpick">${d.file ? "Another file" : "Choose a file"}</button>
+        ${d.file ? `<span style="align-self:center">${esc(d.file)} (${Math.round(d.size / 1024)} KB)</span>` : ""}</div>
+      ${d.file ? `<div><h3>Name in the collection</h3><input id="diskname" maxlength="12" value="${esc(d.name ?? "")}"
+          placeholder="${esc(d.preview?.name || "")}" style="font-size:15px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);width:16em">
+          <div class="note">At most 12 letters${d.file.toLowerCase().endsWith(".dsd") ? " (11 for a two-sided disk: 0 and 1 are added)" : ""}; empty: the disk's own title.</div></div>
+        <div><h3>Machine</h3><div class="seg" style="display:inline-flex">
+          <button data-a="diskmachine" data-e="0" class="${d.electron ? "" : "cur"}">BBC Micro / Master</button>
+          <button data-a="diskmachine" data-e="1" class="${d.electron ? "cur" : ""}">Electron</button></div></div>
+        <div class="${d.preview?.ok ? "" : "badge warn"}" style="white-space:normal">${d.preview ? (d.preview.ok ? "Goes in as " + esc(where) : esc((d.preview.log || []).join(" "))) : ""}</div>
+        <div class="acts"><button class="btn primary" data-a="diskadd"${d.preview?.ok ? "" : " disabled"}>Add to the card</button></div>` : ""}
+    </div>`;
+    const n = $("#diskname");
+    if (n) n.onchange = () => { d.name = n.value; diskPreview(); };
   },
 
   list() {
@@ -389,6 +416,26 @@ const ACORN_KEYS = { beeb: BBC_KEYS, master: BBC_KEYS,
     [["39", "Lock", "w2"], ["e1", "Shift", "w2"], ...letters("ZXCVBNM"), ["36", ","], ["37", "."], ["38", "/"], ["e2", "Rept", "w2"]],
     [["2c", "Space", "sp"]]] };
 
+// Add disk: the file as base64, then what would happen
+function pickDisk() {
+  const i = document.createElement("input"); i.type = "file"; i.accept = ".ssd,.dsd";
+  i.onchange = () => {
+    const f = i.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      view.d = { file: f.name, size: f.size, data: r.result.split(",")[1], electron: /elk|electron/i.test(f.name), name: "" };
+      diskPreview();
+    };
+    r.readAsDataURL(f);
+  };
+  i.click();
+}
+async function diskPreview() {
+  const d = view.d;
+  d.preview = await api("/api/disk/preview", { file: d.file, data: d.data, electron: d.electron, name: d.name });
+  if (view.name === "adddisk") render();
+}
+
 // the user's own picture, made small here: at most 640 pixels
 function pickPicture(t) {
   const i = document.createElement("input"); i.type = "file"; i.accept = "image/*";
@@ -442,6 +489,21 @@ document.addEventListener("click", async (e) => {
     const r = await api("/api/note", { id: t.id, text: $("#note").value });
     if (r.ok) { view.edit = false; render(); }
     return toast(r.ok ? "Note saved" : "Not saved: " + (r.log || []).join(" "));
+  }
+  if (a === "adddisk") return go("adddisk");
+  if (a === "diskpick") return pickDisk();
+  if (a === "diskmachine") { view.d.electron = b.dataset.e === "1"; return diskPreview(); }
+  if (a === "diskadd") {
+    const d = view.d, name = $("#diskname")?.value ?? d.name;
+    const r = await run(`Add ${d.file}`, "/api/disk/add", { file: d.file, data: d.data, electron: d.electron, name });
+    if (r?.ok && r.added?.length) {
+      lib = await api("/api/sections");
+      view.d = null;
+      stack.pop();                       // Back from the new disk goes to the start, not to this form
+      view = { name: "landing" };
+      return go("title", { k: r.added[0].id });
+    }
+    return;
   }
   if (a === "picpick") return pickPicture(t);
   if (a === "picnone") return setPicture(t, "", "Picture removed");

@@ -91,7 +91,9 @@ def same(name):
 
 
 class Library:
-    def __init__(self, path):
+    def __init__(self, path, added=None):
+        """added: {disk number: {"machine": ...}} of the disks the Add disk page put in (web/added.json): they go into
+        their machine's games list."""
         self.disks = {c["n"]: c for c in mmb.collection(path)}
         self.titles = {}
         byname = {}
@@ -110,6 +112,14 @@ class Library:
         self._beeb(path, byname)
         self._electron(path, byname)
         self._atom(path)
+        for n, a in sorted((added or {}).items(), key=lambda x: int(x[0])):
+            n = int(n)
+            c = self.disks.get(n)
+            if c is None or c.get("first") is not None:     # gone, or the second side of one
+                continue
+            machine = a.get("machine", self.disk_machine(n, c))
+            self._add("electron" if machine == "electron" else "beeb", f"added{n}", c["name"] or f"Disk {n}", "", n, None, None, machine)
+            self.titles[next(reversed(self.titles))]["added"] = True
         used = {t["disk"] for t in self.titles.values()} - {None}
         for n, c in self.disks.items():
             first = c.get("first", n)

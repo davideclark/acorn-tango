@@ -9,6 +9,7 @@ Favourites and machine choices: web/data/prefs.json. Titles found to work on the
 a controller's buttons do in it: web/controls.json, the user's descriptions: web/descriptions.json (all in git).
 Pictures and Wikipedia's descriptions: media.py; instructions from the disks themselves: instructions.py."""
 import argparse
+import base64
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import adddisk
 import atom
 import instructions
 import library
@@ -115,7 +117,12 @@ def has_boot(disk):
 class Launcher:
     def __init__(self, path):
         self.path = path
-        self.lib = library.Library(path)
+        self.added_path = os.path.join(HERE, "added.json")       # the disks the Add disk page put in: number -> machine, file, day
+        self.added = {}
+        if os.path.exists(self.added_path):
+            with open(self.added_path, encoding="utf-8") as f:
+                self.added = json.load(f)
+        self.lib = library.Library(path, self.added)
         self.media = media.Media(HERE, self.save)
         self.read = {}                              # instructions already read from the disks
         self.pico = picolink.Pico()
@@ -368,6 +375,47 @@ class Launcher:
                 self.pico.type(line, machine)
         return self.act(work)
 
+    # ---- adding a disk image to the collection: the card over WiFi and the PC's copy (adddisk.py)
+    def pico_address(self, log):
+        r = self.pico.command("wifi status")
+        m = re.search(r"connected: .*?(\d+\.\d+\.\d+\.\d+)", r)
+        if not m:
+            raise picolink.PicoError(f"Acorn-1 is not on WiFi ({r.strip() or 'no answer'})")
+        log(f"Acorn-1 on WiFi: {m.group(1)}")
+        return m.group(1)
+
+    def disk_preview(self, filename, data, electron, name):
+        """What adding would do, from the PC's copy alone (nothing written, the board not asked)."""
+        try:
+            raw = base64.b64decode(data)
+            ss = adddisk.sides(filename, raw)
+            name = adddisk.clean(name) if name else adddisk.default_name(filename, ss[0])
+            slots = adddisk.plan(filename, raw, electron, name, None, adddisk.tables(adddisk.Local(self.path)))
+            return {"ok": True, "name": name, "slots": [{"n": n, "name": nm} for n, nm, _ in slots]}
+        except adddisk.Problem as e:
+            return {"ok": False, "log": [str(e)]}
+
+    def add_disk(self, filename, data, electron, name):
+        raw = base64.b64decode(data)
+        added = []
+
+        def work(log):
+            host = self.pico_address(log)
+            try:
+                added.extend(adddisk.add(filename, raw, electron, name, host, self.path, True, log))
+            except adddisk.Problem as e:
+                raise picolink.PicoError(str(e))
+            for n, nm in added:
+                self.added[str(n)] = {"name": nm, "machine": "electron" if electron else "beeb", "file": filename,
+                                      "day": time.strftime("%Y-%m-%d")}
+            self.save(self.added_path, dict(sorted(self.added.items(), key=lambda x: int(x[0]))))
+            self.lib = library.Library(self.path, self.added)
+            log("the machine starts afresh in a few seconds; the disk is in the launcher's More and Disks lists and in the menu's Disks")
+        r = self.act(work)
+        ids = {t["disk"]: t["id"] for t in self.lib.titles.values() if t.get("added")}
+        r["added"] = [{"n": n, "name": nm, "id": ids.get(n, f"disks/disk{n}")} for n, nm in added]
+        return r
+
     def reset(self, how):
         label, modifier = BREAKS[how]
 
@@ -417,8 +465,8 @@ class Handler(BaseHTTPRequestHandler):
                 pic = l.media.file(*u.path.split("/")[2:4]) if u.path.count("/") == 3 else None
                 return self._send(200, *pic, cache="max-age=31536000, immutable") if pic else self._send(404, {"error": "no such picture"})
             if u.path == "/api/sections":
-                keep = ("id", "section", "title", "publisher", "disk", "folder", "note")
-                return self._send(200, {"sections": [{**s, "titles": [{**{k: t[k] for k in keep}, "pic": l.media.picture(t["id"])} for t in s["titles"]]}
+                keep = ("id", "section", "title", "publisher", "disk", "folder", "note", "added")
+                return self._send(200, {"sections": [{**s, "titles": [{**{k: t[k] for k in keep if k in t}, "pic": l.media.picture(t["id"])} for t in s["titles"]]}
                                                      for s in l.lib.sections()], "favourites": l.prefs["favourites"],
                                          "tested": l.tested})
             if u.path == "/api/title":
@@ -436,7 +484,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 return self._send(415, {"ok": False, "log": ["JSON only"]})
             path = urlparse(self.path).path
-            b = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 4000000 if path == "/api/picture" else 65536)) or b"{}")
+            big = path in ("/api/picture", "/api/disk/add", "/api/disk/preview")
+            b = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 4000000 if big else 65536)) or b"{}")
             if path == "/api/play":
                 r = l.start(b["id"], b.get("mode", "play"), b.get("file"))
             elif path == "/api/machine":
@@ -462,6 +511,10 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/note":
                 l.set_note(b["id"], b["text"])
                 r = {"ok": True}
+            elif path == "/api/disk/preview":
+                r = l.disk_preview(b["file"], b["data"], bool(b.get("electron")), b.get("name", ""))
+            elif path == "/api/disk/add":
+                r = l.add_disk(b["file"], b["data"], bool(b.get("electron")), b.get("name", ""))
             elif path == "/api/choose":
                 l.choose(b["id"], b["machine"])
                 r = {"ok": True}
