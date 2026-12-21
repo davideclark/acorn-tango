@@ -32,7 +32,7 @@ don't append) at each milestone.
   **Use Gowin 1.9.11.03** (Windows, `C:\Gowin`, the script's default): cores built with 1.9.12.04 don't start on the
   board. `DEBUG_LEDS=1` adds a status report on the Tang's UART (`fpga/common/acorn_dbg_uart.vhd`).
 
-## Current state (2026-12-20)
+## Current state (2026-12-21)
 
 - `upstream/TangNano20KMultiboot` submodule at `release_11` (`5bef5e6`); design in `docs/design.md` (route agreed by
   the user: a bridge in each core speaking the FPGA-Companion protocol, patched into a copy of upstream's top).
@@ -105,6 +105,10 @@ don't append) at each milestone.
   also saves it in the Pico's flash (`acorn_choose`). The shell's `key` command goes straight to the core and can't open the menu.
   Co-pro and Video are kept in the Pico's flash too (`rp2040/acorn.c`, checked by the user 2026-12-20): saved when changed and by
   "Save settings"; Co-pro per machine (it only acts on the Beeb and Master), Video shared. DVI mode itself hasn't been tried.
+  **Keyboard: Typing/Games and PC keys: UK/US** in the menu too (2026-12-21, checked by the user): letters K and U, which the core ignores; the Pico
+  applies and saves them (`acorn_keys_from_menu`) and keeps them in step with Ctrl + right Alt + K and `keyboard`. **A pad's Options button opens the
+  menu** (`hid_gamepad_trigger()`: button 7 on an Acorn core unless an ini sets `[menu] gamepad_trigger`; D-pad, Cross = select, Circle = back).
+  Flash 0-4 MB since then = `acorn_cores.bin` md5 40849c22... (git `6b34d53`, read back identical), Pico = `acorn11` (`aed17d7`).
   Open: the Machine menu doesn't mark the running machine.
 
 - **Fast switching (2026-12-20):** `acorn_hop()` steps through the chain to the saved machine first thing after the Pico's start (it
@@ -193,8 +197,7 @@ don't append) at each milestone.
 
 ## To do
 
-1. Put the games mode and UK/US in the menu at the next core build.
-2. Choosing disks from the on-screen menu, a PC tool to put .ssd files into `BEEB.MMB` in place; SD access for the Pico (WiFi); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
-3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
-4. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
+1. Choosing disks from the on-screen menu, a PC tool to put .ssd files into `BEEB.MMB` in place; SD access for the Pico (WiFi); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
+2. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
+3. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
    rescue core's size before fixing that system's flash layout).
