@@ -91,7 +91,7 @@ Workaround (`SOFT_BREAK_DISKS` in `web/server.py`): `*FX253,0` after the `*DIN`s
 keeps the disks. Cholo goes through doors with it (user, 2026-12-21).
 
 Scan of the collection for that call (OSBYTE &8F with X=2): disk 121 (Cholo), disk 604 (`E.PMANIA2`, Pipe Mania / Paperboy
-for the Electron: workaround applied too, **not tried yet**), disk 119 (Firetrack: its first level works without it, but it makes the call again later in its code (&47D7), so it gets the
+for the Electron: workaround applied too; works, played with the keyboard by the user 2026-12-21), disk 119 (Firetrack: its first level works without it, but it makes the call again later in its code (&47D7), so it gets the
 workaround too; with it the user reached the next world, Cygni, 2026-12-21).
 
 Possible fix upstream: keep the drive table across a reset that a program caused through service call 2, e.g. take the
