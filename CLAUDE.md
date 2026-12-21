@@ -108,7 +108,13 @@ don't append) at each milestone.
   **Keyboard: Typing/Games and PC keys: UK/US** in the menu too (2026-12-21, checked by the user): letters K and U, which the core ignores; the Pico
   applies and saves them (`acorn_keys_from_menu`) and keeps them in step with Ctrl + right Alt + K and `keyboard`. **A pad's Options button opens the
   menu** (`hid_gamepad_trigger()`: button 7 on an Acorn core unless an ini sets `[menu] gamepad_trigger`; D-pad, Cross = select, Circle = back).
-  Flash 0-4 MB since then = `acorn_cores.bin` md5 40849c22... (git `6b34d53`, read back identical), Pico = `acorn11` (`aed17d7`).
+- **The Pico reads the SD card (2026-12-21, checked on Acorn-1):** while the machine is held in reset the bridge gives the card to
+  `fpga/common/acorn_sdc.vhd`, which answers FPGA-Companion's SDC target (status, MCU read/write) as NanoMig does, so the Pico's own
+  `sdc.c`/FatFs work unchanged (keeps the Amiga merge possible); the rest of the time the core has it (status then says busy). Simulation:
+  `bash fpga/sim/run_sdc_tb.sh` in WSL (GHDL installed there). At its start the Pico renews the hold (`R=1`), mounts the card, reads `config.ini`
+  (WiFi) and BEEB.MMB's catalogue (`acorn_disks.c`; `machine` reports "card: 628 disks ... read in 311 ms") and skips the Amiga-only
+  steps (title list, disk images, WHDLoad pad maps, a card `config.xml`). MMFS afterwards checked by the user: `*DCAT`, Chuckie Egg, Beeb games.
+  Flash 0-4 MB = `acorn_cores.bin` md5 32ceae18... (git `1797481`, read back identical), Pico = `sd1` (`1797481`).
   Open: the Machine menu doesn't mark the running machine.
 
 - **Fast switching (2026-12-20):** `acorn_hop()` steps through the chain to the saved machine first thing after the Pico's start (it
@@ -197,7 +203,7 @@ don't append) at each milestone.
 
 ## To do
 
-1. Choosing disks from the on-screen menu, a PC tool to put .ssd files into `BEEB.MMB` in place; SD access for the Pico (WiFi); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
+1. Choosing disks from the on-screen menu (next: the list from `acorn_disks.c` in the menu, then `*DIN` + Shift+Break typed by the Pico), a PC tool to put .ssd files into `BEEB.MMB` in place; WiFi on the Pico now that it reads `config.ini` (not tried); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 2. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
 3. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
    rescue core's size before fixing that system's flash layout).
