@@ -123,13 +123,12 @@ don't append) at each milestone.
   settled when the FPGA first answers: about 200 ms of status replies with wrong bits, the menu read failed (no menu, no Options). The Pico now waits for
   five identical status replies (`acorn_status_settle`, ~0.3 s). `machine trace` shows the start step by step with times.
   Flash 0-4 MB = `acorn_cores.bin` md5 e8f53cc6... (Beeb and Master with the mouse, git `d9e9222`; Electron and Atom from `ac5ce42`; read back
-  identical; the one before: `fpga/out/acorn_cores-before-mouse.bin`), Pico = `wifi1` (`098cae3`).
+  identical; the one before: `fpga/out/acorn_cores-before-mouse.bin`), Pico = `menu1` (the Machine menu marks the running machine).
 - **AMX mouse on the Beeb and Master (2026-12-21, checked by the user on both):** a USB (or Bluetooth) mouse on the Pico; the Pico already sent
   its reports (HID CMD 2), the bridge now plays a PS/2 mouse (`acorn_mouse.vhd`, `ps2_dev` MOUSE) to the core's own AMX block on the user port
   (`quadrature_controller`: CB1/PB0 = X, CB2/PB2 = Y, PB5-7 = buttons). Simulated against upstream's controller (`fpga/sim/run_mouse_tb.sh`).
   Checked with a machine-code loop drawing with the mouse (a BASIC loop is too slow to read the direction). AMX software needs the AMX ROM, not
   in the collection (disk 913 AMX Art has the Electron one). The Atom's mouse is a pointer for the GODIL video, not done.
-  Open: the Machine menu doesn't mark the running machine.
 
 - **WiFi (2026-12-21):** the Pico joins the network in the card's `config.ini` by itself (`davesoffice`, DHCP, was 192.168.1.90; `wifi status` over
   Bluetooth tells). Telnet and FTP work over it. While the machine runs, any card access by the Pico holds the machine in reset (the FPGA then gives
