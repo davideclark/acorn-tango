@@ -8,14 +8,6 @@
    "triangle": "05"
   }
  },
- "beeb/AIRLIFT|SU1-R1": {
-  "1": {
-   "left": "1d",
-   "right": "1b",
-   "ldown": "38",
-   "up": "34"
-  }
- },
  "beeb/ARKANOID|IM1-R1": {
   "1": {
    "left": "1d",

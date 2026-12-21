@@ -190,7 +190,7 @@ don't append) at each milestone.
 ## To do
 
 1. Try on the board from the launcher the titles the MMFS OSWORD &7F scan flagged (`docs/upstream-mmfs-osword7f.md`):
-   **Revs** (disk 42, likely affected: add a workaround like Airlift's if it fails), Firetrack (119) and Red Arrows (110) (should work).
+   **Revs** (disk 42, likely affected: add a workaround like Airlift's if it fails) and Red Arrows (110) (should work). Firetrack (119) works (user, 2026-12-21).
    Update the table in that document with the results.
 2. Put the games mode and UK/US in the menu at the next core build.
 3. Choosing disks from the on-screen menu, a PC tool to put .ssd files into `BEEB.MMB` in place; SD access for the Pico (WiFi); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
