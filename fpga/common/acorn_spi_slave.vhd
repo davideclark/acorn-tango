@@ -3,7 +3,7 @@
 -- Behaves like MiSTle's mcu_spi.v (written afresh here): SPI mode 1 (CPOL 0, CPHA 1), MSB first. The Pico (master,
 -- 20 MHz, one byte at a time with gaps between) sets MOSI on the rising edge and samples on the falling edge; we sample
 -- on the falling edge and shift the reply out on the rising edge. The first byte of a transfer picks the target
--- (0 = system control, 1 = HID); every later byte is handed to that target with a strobe in the clk domain, and
+-- (0 = system control, 1 = HID, 2 = OSD, 3 = SD card); every later byte is handed to that target with a strobe in the clk domain, and
 -- "start" marks the second byte (the command). Replies come from the target's data_out, one byte behind.
 
 library ieee;
@@ -21,10 +21,12 @@ entity acorn_spi_slave is
         sys_strobe  : out std_logic;
         hid_strobe  : out std_logic;
         osd_strobe  : out std_logic;
+        sdc_strobe  : out std_logic;
         start       : out std_logic;
         dout        : out std_logic_vector(7 downto 0);
         sys_din     : in  std_logic_vector(7 downto 0);
-        hid_din     : in  std_logic_vector(7 downto 0)
+        hid_din     : in  std_logic_vector(7 downto 0);
+        sdc_din     : in  std_logic_vector(7 downto 0) := x"00"
     );
 end entity;
 
@@ -92,11 +94,13 @@ begin
     sys_strobe <= strobe when target = x"00" else '0';
     hid_strobe <= strobe when target = x"01" else '0';
     osd_strobe <= strobe when target = x"02" else '0';
+    sdc_strobe <= strobe when target = x"03" else '0';
     start      <= start_r;   -- only looked at with a strobe
     dout       <= data;
 
     reply <= sys_din when target = x"00" else
              hid_din when target = x"01" else
+             sdc_din when target = x"03" else
              x"00";
 
     -- send on the rising edge of the SPI clock

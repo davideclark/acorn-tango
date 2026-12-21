@@ -9,6 +9,8 @@
 --     the Pico's first pad OR DB9 port A, joystick 2 = second pad OR DB9 port B; jumpers come from the Pico's menu
 --   * machine_reset holds the core in power-up reset until the Pico has sent its settings ('R' released), so the
 --     multiboot check sees the right jumpers.
+--   * SD card: the core's card lines pass through here; while the machine is held in reset the Pico may use the card
+--     (acorn_sdc.vhd, FPGA-Companion's SDC target), e.g. to read its ini files and BEEB.MMB's catalogue.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -48,6 +50,15 @@ entity acorn_tango_bridge is
         js_load_n      : in  std_logic;
         js_data        : out std_logic;
 
+        -- SD card: the pins, and the core's side
+        tf_cs          : out std_logic;
+        tf_sclk        : out std_logic;
+        tf_mosi        : out std_logic;
+        tf_miso        : in  std_logic;
+        core_tf_cs     : in  std_logic;
+        core_tf_sclk   : in  std_logic;
+        core_tf_mosi   : in  std_logic;
+
         -- the Pico's menu for the overlay (acorn_osd.vhd), synchronous to clk
         osd            : out std_logic_vector(19 downto 0);
 
@@ -61,6 +72,10 @@ end entity;
 architecture rtl of acorn_tango_bridge is
     signal sys_strobe, hid_strobe, osd_strobe, spi_start : std_logic;
     signal spi_data, sys_dout, hid_dout      : std_logic_vector(7 downto 0);
+    signal sdc_strobe    : std_logic;
+    signal sdc_dout      : std_logic_vector(7 downto 0);
+    signal sdc_own       : std_logic;
+    signal sdc_cs, sdc_sclk, sdc_mosi : std_logic;
 
     signal jumper        : std_logic_vector(7 downto 0);
     signal pico_leds     : std_logic_vector(1 downto 0);
@@ -96,11 +111,33 @@ begin
             sys_strobe => sys_strobe,
             hid_strobe => hid_strobe,
             osd_strobe => osd_strobe,
+            sdc_strobe => sdc_strobe,
             start      => spi_start,
             dout       => spi_data,
             sys_din    => sys_dout,
-            hid_din    => hid_dout
+            hid_din    => hid_dout,
+            sdc_din    => sdc_dout
         );
+
+    sdc : entity work.acorn_sdc
+        generic map (CLK_HZ => CLK_HZ)
+        port map (
+            clk            => clk,
+            data_in_strobe => sdc_strobe,
+            data_in_start  => spi_start,
+            data_in        => spi_data,
+            data_out       => sdc_dout,
+            own_req        => reset_i,
+            card_own       => sdc_own,
+            sd_cs          => sdc_cs,
+            sd_sclk        => sdc_sclk,
+            sd_mosi        => sdc_mosi,
+            sd_miso        => tf_miso
+        );
+
+    tf_cs   <= sdc_cs   when sdc_own = '1' else core_tf_cs;
+    tf_sclk <= sdc_sclk when sdc_own = '1' else core_tf_sclk;
+    tf_mosi <= sdc_mosi when sdc_own = '1' else core_tf_mosi;
 
     sysctrl : entity work.acorn_sysctrl
         generic map (CLK_HZ => CLK_HZ, CORE_ID => CORE_ID, LOCK_MACHINE => LOCK_MACHINE)

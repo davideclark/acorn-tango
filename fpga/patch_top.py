@@ -10,6 +10,8 @@ level of hierarchy above it breaks Gowin's SDRAM inference). Changes:
   * btn1 becomes btn1_pin; btn1 = btn1_pin or the Pico's reset hold, so the power-up reset and the multiboot check
     wait for the Pico's settings
   * new ports for the Pico link and the DB9 ports, wired to acorn_tango_bridge
+  * the core's SD card outputs go to the bridge (acorn_core_tf_*), which drives tf_cs/sclk/mosi: the Pico may use the
+    card while the machine is held in reset
   * where upstream let go of one of those ports ('Z'), it now drives '1' (what the pull-up gave)
   * the bridge runs on the clock named by --clk (default sys_clk=27000000; the Beeb and Master's sys_clk is 135 MHz)
   * --core (Beeb, Master): the core's open-collector drive of the keyboard lines is taken out of the copied core (two
@@ -66,6 +68,13 @@ BRIDGE = """
 HOST_PS2            js_clk         => js_clk,
             js_load_n      => js_load_n,
             js_data        => js_data,
+            tf_cs          => tf_cs,
+            tf_sclk        => tf_sclk,
+            tf_mosi        => tf_mosi,
+            tf_miso        => tf_miso,
+            core_tf_cs     => acorn_core_tf_cs,
+            core_tf_sclk   => acorn_core_tf_sclk,
+            core_tf_mosi   => acorn_core_tf_mosi,
             osd            => acorn_osd,
             dbg            => acorn_dbg,
             spi_count      => acorn_spi_count
@@ -278,6 +287,12 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
     decls.append("    signal uart_tx : std_logic;")
     decls.append("    signal acorn_machine_reset : std_logic;")
     decls.append("    signal acorn_osd : std_logic_vector(19 downto 0);")
+    # the core's card outputs: to the bridge, which shares the card with the Pico
+    for p in ("tf_cs", "tf_sclk", "tf_mosi"):
+        tail, n = re.subn(rf"(=>\s*){p}(\s*[,)])", rf"\1acorn_core_{p}\2", tail)
+        if n != 1:
+            sys.exit(f"{p} mapping found {n} times, not once")
+        decls.append(f"    signal acorn_core_{p} : std_logic;")
     if osd:
         patch_osd(osd)
         tail = add_before(tail, r"tmds_r\s*=>", ["acorn_osd_clk => BRIDGE_CLK,".replace("BRIDGE_CLK", clk.split("=")[0]), OSD_MAP[1]], path, 1)
