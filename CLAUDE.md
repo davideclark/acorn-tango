@@ -116,7 +116,8 @@ don't append) at each milestone.
   steps (title list, disk images, WHDLoad pad maps, a card `config.xml`). MMFS afterwards checked by the user: `*DCAT`, Chuckie Egg, Beeb games.
 - **Disks in the on-screen menu (2026-12-21, used by the user: "works great"):** `<fileselector ext="mmbdisk">` lists the disks read at the start, by letter
   then name, only the running machine's (Electron: 511 on or ELK); choosing one does the launcher's sequence (full reset, `*DIN 0 <n>`, the second side
-  in drive 2 by `web/library.py`'s rule (119 pairs, Bad Apple included), Shift+Break with Shift held 2 s). Not on the Atom.
+  in drive 2 by `web/library.py`'s rule (119 pairs, Bad Apple included: played to the end from the menu by the user), Shift+Break with Shift held 2 s).
+  Not on the Atom.
 - **Cold start fixed (2026-12-21):** after a power-on the Beeb's/Master's bridge clock (PLL on the board's clock chip, set up by the BL616 then) is not
   settled when the FPGA first answers: about 200 ms of status replies with wrong bits, the menu read failed (no menu, no Options). The Pico now waits for
   five identical status replies (`acorn_status_settle`, ~0.3 s). `machine trace` shows the start step by step with times.
