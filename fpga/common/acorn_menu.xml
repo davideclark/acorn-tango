@@ -42,6 +42,9 @@
   </actions>
 
   <menu label="Acorn">
+    <!-- ext="mmbdisk": not a folder of the card, the Pico's list of BEEB.MMB's disks (rp2040/acorn_disks.c): by letter;
+         choosing one resets the machine and types *DIN 0 <n>, then Shift+Break. index 7: a drive the Amiga's ini leaves alone -->
+    <fileselector label="Disks" ext="mmbdisk" index="7"/>
     <!-- The Pico keeps M in its own flash when an action sets it (rp2040/acorn.c). Buttons and not a list: a list would
          switch at every step and send its default at each start. -->
     <menu label="Machine">
