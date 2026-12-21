@@ -48,6 +48,13 @@ PAD_PORT = {"1": "2", "2": "1"}
 BREAKS = {"break": ("Break", 0), "ctrl": ("Ctrl+Break", picolink.CTRL), "shift": ("Shift+Break", picolink.SHIFT)}
 
 
+# Programs whose line 0 must not run, and what to do instead. Airlift's line 0 runs INIT, a fast loader that reads the disk
+# with OSWORD &7F after taking FILEV; MMFS answers OSWORD &7F only while FILEV is its own, so every load after that came
+# back empty ("Bad program" after the title page). Without INIT, MMFS loads the files; AIR4 restores FSCV from where INIT
+# would have kept it (&12CF), so that is set first. Checked on Acorn-1 by the user, 2026-12-21.
+SKIP_LINE_0 = {(196, "$.AIRLIFT"): "?&12CF=?&21E:?&12D0=?&21F"}
+
+
 def file_page(f):
     """PAGE for a BASIC file picked from a disk: where it was saved from, if that is a sensible address."""
     return f["load"] if f["load"] & 0xFF == 0 and 0xE00 <= f["load"] <= 0x7000 else 0x1900
@@ -75,6 +82,12 @@ def start_commands(disk, program, how, page):
         name = f":{0 if first is None else 2}.{program}"
         # PAGE as the disks' menus do: machine code behind a BASIC program is called at fixed addresses. Short forms: less to type
         page = f"PA.=&{page:X}" if page else ""
+        if how == "chain" and (n, program) in SKIP_LINE_0:
+            # loaded at PAGE, TOP set (*LOAD doesn't), line 0 made a REM, then RUN
+            f = next(x for x in disk["files"] if x["name"] == program)
+            top, start = int(page[5:], 16) + f["size"], int(page[5:], 16)
+            return lines + [SKIP_LINE_0[(n, program)], page, f"*LOAD {name} {start:X}",
+                            f"?&12=&{top & 0xFF:X}:?&13=&{top >> 8:X}:?&{start + 4:X}=&F4:RUN"], False
         if how == "chain":
             return lines + [f'{page}:CH."{name}"' if page else f'CH."{name}"'], False
         lines = lines + ([page] if page else [])

@@ -146,6 +146,9 @@ don't append) at each milestone.
   Disks from 511 on are for the Electron (the launcher had some under Beeb: Elite on 912 crashed after its title picture on the Beeb and Master, 2026-12-20).
   The full reset needs no Ctrl+Break after it (BASIC after 3 s on the Beeb, 4 s on the Master).
   Before a Beeb or Master title it also switches the co-processor off (`set C 0`, then the full reset); the setting saved in the Pico stays.
+  **MMFS answers OSWORD &7F only while FILEV is its own** (`SERVICE08` checks &212 = &FF1B): a loader that takes FILEV and then reads
+  with OSWORD &7F gets nothing back, result 0. Airlift (disk 196, its `INIT`, the only such file in the collection) gave "Bad program"; the launcher now
+  `*LOAD`s it and runs it without line 0 (`SKIP_LINE_0` in `server.py`; played by the user 2026-12-21).
   Stryker's Run on the Master (Machine: Master on its page; better graphics than on the Beeb) checked by the user 2026-12-20.
   Before `CHAIN` it types `PAGE=&1900` (or the title's own address, from the table in `D.GAMES`), as the disks' menus do: BASIC starts lower here, and machine code
   kept behind a BASIC program is called at fixed addresses (Mr Ee: error at line 50).
