@@ -122,7 +122,13 @@ don't append) at each milestone.
 - **Cold start fixed (2026-12-21):** after a power-on the Beeb's/Master's bridge clock (PLL on the board's clock chip, set up by the BL616 then) is not
   settled when the FPGA first answers: about 200 ms of status replies with wrong bits, the menu read failed (no menu, no Options). The Pico now waits for
   five identical status replies (`acorn_status_settle`, ~0.3 s). `machine trace` shows the start step by step with times.
-  Flash 0-4 MB = `acorn_cores.bin` md5 0ff23246... (git `ac5ce42`, read back identical), Pico = `wifi1` (`098cae3`).
+  Flash 0-4 MB = `acorn_cores.bin` md5 e8f53cc6... (Beeb and Master with the mouse, git `d9e9222`; Electron and Atom from `ac5ce42`; read back
+  identical; the one before: `fpga/out/acorn_cores-before-mouse.bin`), Pico = `wifi1` (`098cae3`).
+- **AMX mouse on the Beeb and Master (2026-12-21, checked by the user on both):** a USB (or Bluetooth) mouse on the Pico; the Pico already sent
+  its reports (HID CMD 2), the bridge now plays a PS/2 mouse (`acorn_mouse.vhd`, `ps2_dev` MOUSE) to the core's own AMX block on the user port
+  (`quadrature_controller`: CB1/PB0 = X, CB2/PB2 = Y, PB5-7 = buttons). Simulated against upstream's controller (`fpga/sim/run_mouse_tb.sh`).
+  Checked with a machine-code loop drawing with the mouse (a BASIC loop is too slow to read the direction). AMX software needs the AMX ROM, not
+  in the collection (disk 913 AMX Art has the Electron one). The Atom's mouse is a pointer for the GODIL video, not done.
   Open: the Machine menu doesn't mark the running machine.
 
 - **WiFi (2026-12-21):** the Pico joins the network in the card's `config.ini` by itself (`davesoffice`, DHCP, was 192.168.1.90; `wifi status` over
@@ -219,6 +225,6 @@ don't append) at each milestone.
 
 ## To do
 
-1. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
+1. The AMX ROM for the Beeb/Master (the user's to find) and AMX software to try; the Atom's GODIL pointer mouse if any software wants it.
 2. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
    rescue core's size before fixing that system's flash layout).
