@@ -58,6 +58,15 @@
       <listentry label="HDMI" value="0"/>
       <listentry label="DVI" value="1"/>
     </list>
+    <!-- K and U are the Pico's (rp2040/acorn_keys.c, kept in its flash); the core ignores them. -->
+    <list label="Keyboard:" id="K" default="0">
+      <listentry label="Typing" value="0"/>
+      <listentry label="Games" value="1"/>
+    </list>
+    <list label="PC keys:" id="U" default="0">
+      <listentry label="UK" value="0"/>
+      <listentry label="US" value="1"/>
+    </list>
     <button label="Save settings" action="save"/>
     <button label="Reset" action="reset_hide"/>
   </menu>
