@@ -122,9 +122,16 @@ don't append) at each milestone.
 - **Cold start fixed (2026-12-21):** after a power-on the Beeb's/Master's bridge clock (PLL on the board's clock chip, set up by the BL616 then) is not
   settled when the FPGA first answers: about 200 ms of status replies with wrong bits, the menu read failed (no menu, no Options). The Pico now waits for
   five identical status replies (`acorn_status_settle`, ~0.3 s). `machine trace` shows the start step by step with times.
-  Flash 0-4 MB = `acorn_cores.bin` md5 0ff23246... (git `ac5ce42`, read back identical), Pico = `atom1` (`ca6c74b`).
+  Flash 0-4 MB = `acorn_cores.bin` md5 0ff23246... (git `ac5ce42`, read back identical), Pico = `wifi1` (`098cae3`).
   Open: the Machine menu doesn't mark the running machine.
 
+- **WiFi (2026-12-21):** the Pico joins the network in the card's `config.ini` by itself (`davesoffice`, DHCP, was 192.168.1.90; `wifi status` over
+  Bluetooth tells). Telnet and FTP work over it. While the machine runs, any card access by the Pico holds the machine in reset (the FPGA then gives
+  the card to the Pico); 4 s after the last sector the Pico re-reads its disk lists if it wrote, and lets the machine go (it starts afresh).
+  FTP: listing 0.9 s, 200 KB written in 2.6 s.
+- **Add disk (launcher, 2026-12-21):** `web/adddisk.py` (page: Add disk on the start page; also a command) writes an .ssd/.dsd into free slots of
+  `BEEB.MMB` on the card over WiFi (FTP REST+STOR, in place) and into the PC's copy; Beeb below 511, Electron from 511, a .dsd's sides as `...0`/`...1`
+  side by side (the second-side rule). Added disks: `web/added.json` (in git), listed in their machine's games list. Podd added as disk 5 by the user.
 - **Fast switching (2026-12-20):** `acorn_hop()` steps through the chain to the saved machine first thing after the Pico's start (it
   used to restart itself at every core, about 3 s a step) and there is no 2 s wait for an SD card. Measured with `machine`: 50 ms
   from the Pico's start without steps, 0.5 s with two; `switch_machine.py`'s 16-17 s is the PC's Bluetooth reconnect.
@@ -211,7 +218,7 @@ don't append) at each milestone.
 
 ## To do
 
-1. A PC tool to put .ssd files into `BEEB.MMB` in place; WiFi on the Pico now that it reads `config.ini` (not tried); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
+1. Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
 2. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
 3. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
    rescue core's size before fixing that system's flash layout).
