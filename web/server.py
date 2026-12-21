@@ -55,6 +55,15 @@ BREAKS = {"break": ("Break", 0), "ctrl": ("Ctrl+Break", picolink.CTRL), "shift":
 SKIP_LINE_0 = {(196, "$.AIRLIFT"): "?&12CF=?&21E:?&12D0=?&21F"}
 
 
+# Disks whose programs re-initialise the filing system ROMs (OSBYTE &8F, service call 2) and then *DISC. After a power-up
+# or hard Break (the launcher's full reset or Ctrl+Break), MMFS's service 2 marks a pending reset, and the *DISC then puts
+# the card's default disks back in the drives: the next *LOAD finds nothing and the game hangs (Cholo, going through a
+# door; checked on Acorn-1 2026-12-21). *FX253,0 makes the last Break a soft one, so MMFS keeps the inserted disks.
+# Found by scanning the collection for that call: 121 (Cholo), 604 (Pipe Mania, Electron: not tried). 119 (Firetrack) makes
+# it too but works.
+SOFT_BREAK_DISKS = {121, 604}
+
+
 def file_page(f):
     """PAGE for a BASIC file picked from a disk: where it was saved from, if that is a sensible address."""
     return f["load"] if f["load"] & 0xFF == 0 and 0xE00 <= f["load"] <= 0x7000 else 0x1900
@@ -78,6 +87,8 @@ def start_commands(disk, program, how, page):
         lines = [f"*DIN 0 {first}", f"*DIN 2 {n}", "*DRIVE 2"]
     else:
         lines = [f"*DIN 0 {n}"] + ([f"*DIN 2 {second}"] if second is not None else [])
+    if n in SOFT_BREAK_DISKS:
+        lines.append("*FX253,0")
     if program:
         name = f":{0 if first is None else 2}.{program}"
         # PAGE as the disks' menus do: machine code behind a BASIC program is called at fixed addresses. Short forms: less to type

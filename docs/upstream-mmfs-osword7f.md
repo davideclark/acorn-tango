@@ -75,3 +75,24 @@ time. A title that ends in "Bad program", a blank screen or a hang right after i
 > MMFS is selected (`*DISC`/`*DISK`/`*CARD`, Break, service &12 with its FS number) and cleared on OSFSC 6 (another
 > filing system is about to take over). A program hooking FILEV doesn't issue OSFSC 6, so MMFS would keep answering;
 > selecting tape or ADFS would still hand OSWORD &7F over as now.
+
+# Second issue: a game that re-initialises the filing system loses the inserted disks
+
+Found 2026-12-21 with Firebird's **Cholo** (disk 121) on Acorn-1: the game froze when the robot went through a door.
+
+At each change of area Cholo's `O.c` calls OSBYTE &8F with service calls 1 and 2 (the game had used the filing system's
+workspace), then `*DI.` (`*DISC`) and `*LOAD :0.D.Sn`, `*LOAD :0.O.O`. In the sideways RAM build of MMFS,
+`SERVICE02_claim_privworkspace` reads the last Break type (OSBYTE &FD) and stores it in `ForceReset`; after a power-up or
+hard Break the following `*DISC` resets the filing system to its defaults, which also puts the card's default disks back in
+the drives. The disk inserted with `*DIN` is gone, `D.Sn` isn't found and the game hangs. On a real Beeb with DFS there is
+nothing to lose. The launcher always starts a title after a full reset (power-up) or Ctrl+Break, so this hit every time.
+
+Workaround (`SOFT_BREAK_DISKS` in `web/server.py`): `*FX253,0` after the `*DIN`s makes the last Break a soft one, so MMFS
+keeps the disks. Cholo goes through doors with it (user, 2026-12-21).
+
+Scan of the collection for that call (OSBYTE &8F with X=2): disk 121 (Cholo), disk 604 (`E.PMANIA2`, Pipe Mania / Paperboy
+for the Electron: workaround applied too, **not tried yet**), disk 119 (Firetrack: works without it).
+
+Possible fix upstream: keep the drive table across a reset that a program caused through service call 2, e.g. take the
+Break type only on a real Break (service 2 issued by the MOS during reset), or don't reload the default disks when the
+MMB file and card haven't changed.

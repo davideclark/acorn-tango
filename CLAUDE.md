@@ -150,6 +150,8 @@ don't append) at each milestone.
   with OSWORD &7F gets nothing back, result 0. Airlift (disk 196, its `INIT`, the only such file in the collection) gave "Bad program"; the launcher now
   `*LOAD`s it and runs it without line 0 (`SKIP_LINE_0` in `server.py`; played by the user 2026-12-21). Write-up, scan of the whole
   collection and a draft upstream issue: `docs/upstream-mmfs-osword7f.md` (nothing sent; Revs, Firetrack and Red Arrows, the other suspects, run: user 2026-12-21).
+  Same document, second issue: a game that calls service 2 and then `*DISC` makes MMFS put its default disks back after the launcher's full reset or
+  Ctrl+Break (Cholo froze at a door); `*FX253,0` for those disks (`SOFT_BREAK_DISKS` in `server.py`; Cholo checked by the user 2026-12-21).
   Stryker's Run on the Master (Machine: Master on its page; better graphics than on the Beeb) checked by the user 2026-12-20.
   Before `CHAIN` it types `PAGE=&1900` (or the title's own address, from the table in `D.GAMES`), as the disks' menus do: BASIC starts lower here, and machine code
   kept behind a BASIC program is called at fixed addresses (Mr Ee: error at line 50).
@@ -189,8 +191,10 @@ don't append) at each milestone.
 
 ## To do
 
-1. Put the games mode and UK/US in the menu at the next core build.
-2. Choosing disks from the on-screen menu, a PC tool to put .ssd files into `BEEB.MMB` in place; SD access for the Pico (WiFi); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
-3. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
-4. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
+1. Try Pipe Mania (Electron, disk 604) from the launcher: it re-initialises the filing system like Cholo, so it gets `*FX253,0`
+   (`docs/upstream-mmfs-osword7f.md`, second issue); note the result there.
+2. Put the games mode and UK/US in the menu at the next core build.
+3. Choosing disks from the on-screen menu, a PC tool to put .ssd files into `BEEB.MMB` in place; SD access for the Pico (WiFi); Acorn core ID in `pico/FPGA-Companion`; rename the Pico to Acorn-1.
+4. PS/2 mouse from the Pico (Atom/Beeb AMX mouse).
+5. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
    rescue core's size before fixing that system's flash layout).
