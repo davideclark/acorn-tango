@@ -123,12 +123,16 @@ don't append) at each milestone.
   settled when the FPGA first answers: about 200 ms of status replies with wrong bits, the menu read failed (no menu, no Options). The Pico now waits for
   five identical status replies (`acorn_status_settle`, ~0.3 s). `machine trace` shows the start step by step with times.
   Flash 0-4 MB = `acorn_cores.bin` md5 252a5e75... (Beeb and Master with the CMOS, 2026-12-22; Electron and Atom from `ac5ce42`; read back
-  identical; the one before: `fpga/out/acorn_cores-before-cmos.bin`), Pico = `cmos2` (with `menu1`'s Machine menu mark).
+  identical; the one before: `fpga/out/acorn_cores-before-cmos.bin`), Pico = `clock1` (with `menu1`'s Machine menu mark).
 - **The Master's CMOS RAM survives a power-off (2026-12-22, checked by the user: `*CONFIGURE MODE 3`, core reloaded, it came up in mode 3):**
   `fpga/common/acorn_cmos.vhd` (SPI target 0x41, simulation `fpga/sim/run_cmos_tb.sh`) watches the core's RTC RAM through its second port;
   the Pico asks once a second, saves CMOS 0-49 in its flash 2 s after the last change, and writes them back at each start before the reset
   ends (`machine trace`: "cmos restored"; `machine cmos [forget]`). `patch_rtc` now changes only the co-processor bits at the end of the
-  reset (upstream wrote whole bytes 10/15/16 from the Dock's DIP switches). The clock itself doesn't run in the core (no time kept).
+  reset (upstream wrote whole bytes 10/15/16 from the Dock's DIP switches).
+  **The Master's clock (2026-12-22, `PRINT TIME$` right, checked by the user):** the core's RTC doesn't tick (the Dock's PCF8583 fed it); the
+  Pico writes its network time (SNTP) into RTC registers 0-9 once a second, BCD, via the same target (`cmos_clock`; ~40 us a second).
+  Local time from `config.ini`'s `[NTP] TIMEZONE=0, DST=1` (added to the card 2026-12-22; it had none; old copy `downloads/sdcard/config.ini.before-ntp`,
+  holds the WiFi password, never commit). A time set on the Master is overwritten within a second; no network = clock stays put.
   RAM loads take the `.fs` file (`-m fpga/out/<core>-slot0.fs`): the `.bin` fails ("FAIL" after "Done") and the board starts from flash.
 - **AMX mouse on the Beeb and Master (2026-12-21, checked by the user on both):** a USB (or Bluetooth) mouse on the Pico; the Pico already sent
   its reports (HID CMD 2), the bridge now plays a PS/2 mouse (`acorn_mouse.vhd`, `ps2_dev` MOUSE) to the core's own AMX block on the user port
