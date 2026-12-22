@@ -32,7 +32,7 @@ don't append) at each milestone.
   **Use Gowin 1.9.11.03** (Windows, `C:\Gowin`, the script's default): cores built with 1.9.12.04 don't start on the
   board. `DEBUG_LEDS=1` adds a status report on the Tang's UART (`fpga/common/acorn_dbg_uart.vhd`).
 
-## Current state (2026-12-21)
+## Current state (2026-12-22)
 
 - `upstream/TangNano20KMultiboot` submodule at `release_11` (`5bef5e6`); design in `docs/design.md` (route agreed by
   the user: a bridge in each core speaking the FPGA-Companion protocol, patched into a copy of upstream's top).
@@ -122,8 +122,14 @@ don't append) at each milestone.
 - **Cold start fixed (2026-12-21):** after a power-on the Beeb's/Master's bridge clock (PLL on the board's clock chip, set up by the BL616 then) is not
   settled when the FPGA first answers: about 200 ms of status replies with wrong bits, the menu read failed (no menu, no Options). The Pico now waits for
   five identical status replies (`acorn_status_settle`, ~0.3 s). `machine trace` shows the start step by step with times.
-  Flash 0-4 MB = `acorn_cores.bin` md5 e8f53cc6... (Beeb and Master with the mouse, git `d9e9222`; Electron and Atom from `ac5ce42`; read back
-  identical; the one before: `fpga/out/acorn_cores-before-mouse.bin`), Pico = `menu1` (the Machine menu marks the running machine).
+  Flash 0-4 MB = `acorn_cores.bin` md5 252a5e75... (Beeb and Master with the CMOS, 2026-12-22; Electron and Atom from `ac5ce42`; read back
+  identical; the one before: `fpga/out/acorn_cores-before-cmos.bin`), Pico = `cmos2` (with `menu1`'s Machine menu mark).
+- **The Master's CMOS RAM survives a power-off (2026-12-22, checked by the user: `*CONFIGURE MODE 3`, core reloaded, it came up in mode 3):**
+  `fpga/common/acorn_cmos.vhd` (SPI target 0x41, simulation `fpga/sim/run_cmos_tb.sh`) watches the core's RTC RAM through its second port;
+  the Pico asks once a second, saves CMOS 0-49 in its flash 2 s after the last change, and writes them back at each start before the reset
+  ends (`machine trace`: "cmos restored"; `machine cmos [forget]`). `patch_rtc` now changes only the co-processor bits at the end of the
+  reset (upstream wrote whole bytes 10/15/16 from the Dock's DIP switches). The clock itself doesn't run in the core (no time kept).
+  RAM loads take the `.fs` file (`-m fpga/out/<core>-slot0.fs`): the `.bin` fails ("FAIL" after "Done") and the board starts from flash.
 - **AMX mouse on the Beeb and Master (2026-12-21, checked by the user on both):** a USB (or Bluetooth) mouse on the Pico; the Pico already sent
   its reports (HID CMD 2), the bridge now plays a PS/2 mouse (`acorn_mouse.vhd`, `ps2_dev` MOUSE) to the core's own AMX block on the user port
   (`quadrature_controller`: CB1/PB0 = X, CB2/PB2 = Y, PB5-7 = buttons). Simulated against upstream's controller (`fpga/sim/run_mouse_tb.sh`).
@@ -225,8 +231,7 @@ don't append) at each milestone.
 ## To do
 
 1. The AMX ROM for the Beeb/Master (the user's to find) and AMX software to try; the Atom's GODIL pointer mouse if any software wants it.
-2. The Master's CMOS RAM kept over a power-off (the shield has no battery RTC/CMOS: its I2C pins are the Pico link): the core reports CMOS
-   writes, the Pico keeps a copy in its flash and puts it back at each start (as M/C/H). The ICE-6502 debugger: only when a fault needs it
+2. The ICE-6502 debugger: only when a fault needs it
    (user, 2026-12-21), then as a build option (`DEBUGGER=1`, like `DEBUG_LEDS`) for a test core in RAM (check it fits with the bridge and menu).
 3. Later, with the combined Acorn/Amiga/C64 system: updating a board from a USB stick without a PC, design in `docs/usb-stick-updates.md` (nothing built; measure the
    rescue core's size before fixing that system's flash layout).
