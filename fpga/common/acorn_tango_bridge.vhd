@@ -51,6 +51,11 @@ entity acorn_tango_bridge is
         ps2m_data      : out std_logic;
         ps2m_host_clk  : in  std_logic := '1';
         ps2m_host_data : in  std_logic := '1';
+        -- the Master's CMOS RAM (rtc.vhd's second port), kept by the Pico: acorn_cmos.vhd
+        cmos_we        : out std_logic;
+        cmos_addr      : out std_logic_vector(5 downto 0);
+        cmos_din       : out std_logic_vector(8 downto 0);
+        cmos_dout      : in  std_logic_vector(8 downto 0) := (others => '0');
         js_clk         : in  std_logic;
         js_load_n      : in  std_logic;
         js_data        : out std_logic;
@@ -81,6 +86,8 @@ architecture rtl of acorn_tango_bridge is
     signal mouse_dx, mouse_dy : std_logic_vector(7 downto 0);
     signal mouse_stb     : std_logic;
     signal sdc_strobe    : std_logic;
+    signal cmos_strobe   : std_logic;
+    signal cmos_reply    : std_logic_vector(7 downto 0);
     signal sdc_dout      : std_logic_vector(7 downto 0);
     signal sdc_own       : std_logic;
     signal sdc_cs, sdc_sclk, sdc_mosi : std_logic;
@@ -124,7 +131,22 @@ begin
             dout       => spi_data,
             sys_din    => sys_dout,
             hid_din    => hid_dout,
-            sdc_din    => sdc_dout
+            sdc_din    => sdc_dout,
+            cmos_strobe => cmos_strobe,
+            cmos_din   => cmos_reply
+        );
+
+    cmos : entity work.acorn_cmos
+        port map (
+            clk            => clk,
+            data_in_strobe => cmos_strobe,
+            data_in_start  => spi_start,
+            data_in        => spi_data,
+            data_out       => cmos_reply,
+            mgmt_we        => cmos_we,
+            mgmt_addr      => cmos_addr,
+            mgmt_din       => cmos_din,
+            mgmt_dout      => cmos_dout
         );
 
     sdc : entity work.acorn_sdc

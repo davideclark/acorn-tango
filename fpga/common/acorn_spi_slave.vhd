@@ -26,7 +26,9 @@ entity acorn_spi_slave is
         dout        : out std_logic_vector(7 downto 0);
         sys_din     : in  std_logic_vector(7 downto 0);
         hid_din     : in  std_logic_vector(7 downto 0);
-        sdc_din     : in  std_logic_vector(7 downto 0) := x"00"
+        sdc_din     : in  std_logic_vector(7 downto 0) := x"00";
+        cmos_strobe : out std_logic;                                    -- target 0x41: acorn_cmos.vhd
+        cmos_din    : in  std_logic_vector(7 downto 0) := x"00"
     );
 end entity;
 
@@ -95,12 +97,14 @@ begin
     hid_strobe <= strobe when target = x"01" else '0';
     osd_strobe <= strobe when target = x"02" else '0';
     sdc_strobe <= strobe when target = x"03" else '0';
+    cmos_strobe <= strobe when target = x"41" else '0';
     start      <= start_r;   -- only looked at with a strobe
     dout       <= data;
 
     reply <= sys_din when target = x"00" else
              hid_din when target = x"01" else
              sdc_din when target = x"03" else
+             cmos_din when target = x"41" else
              x"00";
 
     -- send on the rising edge of the SPI clock

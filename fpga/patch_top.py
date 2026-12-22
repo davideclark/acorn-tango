@@ -236,11 +236,44 @@ def patch_osd(files):
 def patch_rtc(path):
     """The CMOS RAM takes the co-processor setting from the jumpers in the first clocks after configuration, when the
     jumpers haven't been read in yet (all 0 = co-processor on), and never again. With the Dock its battery-backed RAM
-    then overrides that; here nothing does. So wait in INIT for the whole power-up reset and copy it at the end."""
+    then overrides that; here nothing does. So wait in INIT for the whole power-up reset and copy it at the end.
+    And at that point it wrote whole bytes (CMOS 10, 15, 16: screen mode, baud rate, boot option and more) from the
+    Dock's DIP switches, all 0 here: that would undo the *CONFIGURE settings the Pico puts back (acorn_cmos.vhd). Now
+    only the co-processor bits change (CMOS 15 bit 0 = the menu's Co-pro, CMOS 16 bit 2 = external tube, off), read,
+    modified and written back."""
     s = open(path, encoding="latin-1", newline="").read()
     s, n = re.subn(r"if hard_reset_n = '0' and hard_reset_n_last = '1' then", "if hard_reset_n = '0' then", s)
     if n != 1:
         sys.exit(f"{path}: the CMOS init condition was found {n} times")
+    s, n = re.subn(r"INIT, WRITE_10, WRITE_15, WRITE_16, RUNNING",
+                   "INIT, READ_15, WAIT_15, WRITE_15, READ_16, WAIT_16, WRITE_16, RUNNING", s)
+    if n != 1:
+        sys.exit(f"{path}: the CMOS init states were found {n} times")
+    s, n = re.subn(r"rtc_state <= WRITE_10;", "rtc_state <= READ_15;", s)
+    i, j = s.find("                    -- Copy the screen mode"), s.find("                    when RUNNING =>")
+    if n != 1 or i < 0 or j < i:
+        sys.exit(f"{path}: the CMOS init writes were not found")
+    s = s[:i] + """                    -- acorn-tango: only the co-processor bits, the rest as the Pico put it back (patch_top.py)
+                    when READ_15 =>
+                        porta_addr <= std_logic_vector(to_unsigned(29, 6));
+                        rtc_state  <= WAIT_15;
+                    when WAIT_15 =>
+                        rtc_state  <= WRITE_15;
+                    when WRITE_15 =>
+                        porta_we   <= '1';
+                        porta_din  <= '0' & porta_dout(7 downto 1) & copro_mode;
+                        rtc_state  <= READ_16;
+                    when READ_16 =>
+                        porta_addr <= std_logic_vector(to_unsigned(30, 6));
+                        rtc_state  <= WAIT_16;
+                    when WAIT_16 =>
+                        rtc_state  <= WRITE_16;
+                    when WRITE_16 =>
+                        porta_we   <= '1';
+                        porta_din  <= '0' & porta_dout(7 downto 3) & copro_ext & porta_dout(1 downto 0);
+                        rtc_state  <= RUNNING;
+
+""" + s[j:]
     open(path, "w", encoding="latin-1", newline="").write(s)
 
 
@@ -386,9 +419,13 @@ def main(path, generics_off, debug_leds=False, clk="sys_clk=27000000", phi2="phi
                        os.path.join(os.path.dirname(osd[-1]), "bootstrap", "bootstrap.vhd"))
     bridge = bridge.replace("HOST_PS2", host)
     if "signal rtc_mgmt_we " in src and "IncludeAnalogJS" in generics_off:
-        # only the analogue joystick's I2C block drives these (the Dock's battery-backed CMOS RAM)
-        bridge += ("    rtc_mgmt_we <= '0';\n    rtc_mgmt_addr <= (others => '0');\n"
-                   "    rtc_mgmt_din <= (others => '0');\n\n")
+        # only the analogue joystick's I2C block drove these (the Dock's battery-backed CMOS RAM): now the bridge does,
+        # for the Pico, which keeps the CMOS in its flash (acorn_cmos.vhd)
+        bridge, n = re.subn(r"(\n\s*)(js_clk\s*=>\s*js_clk,)",
+                            r"\1cmos_we        => rtc_mgmt_we,\1cmos_addr      => rtc_mgmt_addr,"
+                            r"\1cmos_din       => rtc_mgmt_din,\1cmos_dout      => rtc_mgmt_dout,\1\2", bridge)
+        if n != 1:
+            sys.exit("the bridge's js_clk mapping was not found")
     clk_name, clk_hz = clk.split("=")
     bridge = bridge.replace("BRIDGE_CLK", clk_name).replace("BRIDGE_HZ", clk_hz).replace("CORE_PHI2", phi2)
     bridge = bridge.replace("BRIDGE_LOCK", "false" if unlock else "true")
