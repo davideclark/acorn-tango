@@ -5,7 +5,9 @@ the dual-DB9 shield, with a Raspberry Pi **Pico 2 W** as companion.
 
 It runs hoglet67's [TangNano20KMultiboot](https://github.com/hoglet67/TangNano20KMultiboot) (BeebFpga, ElectronFpga,
 AtomFpga). The Pico takes over the job of the [TangNano20K Dock](https://github.com/hoglet67/TangNano20KDock):
-keyboard, mouse, joysticks, config jumpers and core switching.
+keyboard, mouse, joysticks, config jumpers and core switching, plus an on-screen menu (machine, settings, disks), the SD
+card and WiFi through the Pico, and the Master's CMOS settings and clock kept by the Pico. A web launcher (`web/`) picks
+and starts games from a PC or phone.
 
 - `upstream/TangNano20KMultiboot`: the multiboot project as a submodule (clone with `--recursive`).
 - `docs/design.md`: the hardware comparison, the architecture and the plan. **Start here.**

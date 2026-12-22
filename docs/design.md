@@ -61,8 +61,11 @@ lose nothing we need: audio goes over HDMI, and there's no VGA or PiTube on this
 > **As built (2026-12-20), where it differs from the plan below:** there is no wrapper. `fpga/patch_top.py` patches a copy of
 > upstream's top and adds `fpga/common/acorn_tango_bridge.vhd` inside it (a wrapper broke Gowin's SDRAM inference). The reset
 > timeout without a Pico is 6 s, and the core then stays where it is. The shift register image is the Dock's v1.00 layout (two
-> joysticks). The machine choice is kept in the Pico's own flash (`rp2040/acorn.c`), as there is no SD access yet. The Dock's
-> KeyConfig link is tied on inside the cores (`btn3 => '0'`), or they would ignore the machine choice. The PS/2 mouse isn't done.
+> joysticks). The machine choice and the menu's settings are kept in the Pico's own flash (`rp2040/acorn.c`). The Dock's
+> KeyConfig link is tied on inside the cores (`btn3 => '0'`), or they would ignore the machine choice. Added since (2026-12-21/22):
+> the Pico reads the SD card while the machine is held in reset (`acorn_sdc.vhd`), the AMX mouse (`acorn_mouse.vhd`, Beeb and
+> Master), and the Master's CMOS RAM and clock (`acorn_cmos.vhd`, SPI target 0x41: the Pico keeps CMOS 0-49 in its flash and
+> writes its network time into the RTC registers once a second, standing in for the Dock's battery-backed PCF8583).
 
 **Speak the FPGA-Companion (MiSTle) SPI protocol on the FPGA side of each Acorn core**, so the Pico runs the
 FPGA-Companion firmware we already have, as our own copy in `pico/FPGA-Companion` (section 8), with an Acorn profile.
@@ -101,6 +104,8 @@ entity and adds:
   others -> `FA`).
 - **Unused Dock ports** are tied off inside the wrapper (VGA/PiTube, I2S, PWM, SPDIF). With the I2C pins tied high the
   analog-joystick detection stays off (`enable_i2c <= audiol or audior` happens at power-up: needs checking, see risks).
+  As built: `IncludeAnalogJS` is off, so no analogue joysticks and no Dock RTC/CMOS over I2C; the CMOS RAM's second port
+  goes to the bridge instead (see the note at the start of this section).
 
 Phase 2 (later): an OSD overlay on HDMI. That needs a hook into each core's video path, a small upstream patch rather
 than a wrapper. Until then the menu can live on the control screens, the web page or telnet, which all reach the Pico.
@@ -138,8 +143,9 @@ Upstream's build forces `place_option 1` only for 1.9.10. The flash image layout
 
 ## 6. Plan
 
-> **Status 2026-12-20:** phases 0 and 1 done (the Electron came first), phase 2 done except the mouse, and the OSD overlay
-> of phase 3 (in front of the HDMI encoder). Next: SD access for the Pico. Current state and to-do list: `CLAUDE.md`.
+> **Status 2026-12-22:** phases 0-3 done: all four machines bridged, joysticks, AMX mouse, OSD menu with machine, settings
+> and disk choice, SD access for the Pico, WiFi (telnet, FTP, Add disk), the web launcher, and the Master's CMOS RAM and
+> clock. Current state and to-do list: `CLAUDE.md`.
 
 - **Phase 0, board check (no new code):** on the test board, joysticks unplugged, Pico held in BOOTSEL: program the
   MS5351, flash `release_11`'s `tang20k_nodebugger_pitube/multiboot_cores_and_roms.bin`, write the sample SD image to a
@@ -162,7 +168,8 @@ pull-down: no 15K resistor needed on KeyConfig.
 - Rename the Pico to "Acorn-1" (`name` command) the first time it runs our firmware.
 - Before every flash, make sure the board on USB is Acorn-1. Every Tang reports the same USB serial, so read the core
   back and compare, and check the Pico's `name` reply (`ble_shell.py` talks to the first Pico it hears).
-- Its 64 GB card is an Amiga card. Use a separate card for the Acorn SD image.
+- Its 64 GB card is an Amiga card. As built, the Acorn files were added beside the Amiga ones (one card for both; never
+  format it): see `CLAUDE.md`.
 
 ## 8. Standalone now, integration later
 
